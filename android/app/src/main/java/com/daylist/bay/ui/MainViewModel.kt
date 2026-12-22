@@ -2,6 +2,7 @@ package com.daylist.bay.ui
 
 import android.app.Application
 import android.os.Build
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.daylist.bay.DayListApp
@@ -13,16 +14,17 @@ import com.daylist.bay.data.repo.TaskEditDelta
 import com.daylist.bay.data.repo.UndoCandidate
 import com.daylist.bay.data.sync.DevicesResponse
 import com.daylist.bay.domain.ChineseDateRecognizer
-import com.daylist.bay.domain.GroupedTasks
 import com.daylist.bay.domain.RecognizedDate
 import com.daylist.bay.domain.SharedTextDraft
 import com.daylist.bay.domain.TaskGrouping
 import com.daylist.bay.sync.SyncWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -30,8 +32,32 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+/** Pre-formatted, Compose-@Immutable row model computed off the main thread for 120Hz scrolling. */
+@Immutable
+data class TaskRowUi(
+    val uid: String,
+    val displayTitle: String,
+    val stamp: String,
+    val isOverdue: Boolean,
+    val isCompleted: Boolean,
+    val pinned: Boolean,
+    val priority: Int,
+    val hasRepeat: Boolean
+)
+
+@Immutable
+data class GroupedTaskRows(
+    val thisWeek: List<TaskRowUi> = emptyList(),
+    val todo: List<TaskRowUi> = emptyList(),
+    val completed: List<TaskRowUi> = emptyList(),
+    val visiblePendingCount: Int = 0
+)
+
+@Immutable
 data class MainUiState(
-    val grouped: GroupedTasks = GroupedTasks(emptyList(), emptyList(), emptyList(), 0),
+    val grouped: GroupedTaskRows = GroupedTaskRows(),
+    val headerDateLabel: String = "",
+    val headerWeekdayLabel: String = "",
     val allTasksCount: Int = 0,
     val deletedCount: Int = 0,
     val settings: UserSettings = UserSettings(),
@@ -49,7 +75,7 @@ data class MainUiState(
     val searchOpen: Boolean = false,
     val searchQuery: String = "",
     val searchFilter: String = "all",
-    val searchResults: List<TaskEntity> = emptyList(),
+    val searchResults: List<TaskRowUi> = emptyList(),
     val focusQuickAddSignal: Int = 0,
     val feedbackMessage: String? = null
 )
@@ -93,27 +119,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         UserSettings()
     )
 
-    val uiState: StateFlow<MainUiState> = combine(
-        combine(allTasks, deletedTasks, settingsFlow, todayTicker) { tasks, del, settings, today ->
-            TaskBundle(tasks, del.size, settings, TaskGrouping.group(tasks, settings, today))
-        },
-        combine(repo.syncStatus, repo.undoCandidate, repo.feedback) { status, undo, fb ->
-            Triple(status, undo, fb)
-        },
-        combine(historyExpanded, quickInput, recognizedDate, selectedTaskUid) { h, q, r, s ->
-            LocalUi(h, q, r, s)
-        },
-        combine(showTimedAddSheet, showSettingsSheet, showSyncSheet, showTrashSheet, sharedDraft) { t, s, sy, tr, sh ->
-            ModalUi(t, s, sy, tr, sh)
-        },
-        combine(searchOpen, searchQuery, searchFilter, focusQuickAddSignal) { so, sq, sf, fs ->
-            SearchUi(so, sq, sf, fs)
-        }
-    ) { bundle, (status, undo, fb), local, modal, srch ->
-        val filtered = if (srch.open && (srch.query.isNotBlank() || srch.filter != "all")) {
-            val q = srch.query.trim().lowercase()
-            bundle.tasks.filter { t ->
-                val okFilter = when (srch.filter) {
+    // Heavy grouping, sorting, and date-stamp formatting strictly off Main thread (Dispatchers.Default)
+    private val computedListsFlow = combine(
+        allTasks,
+        deletedTasks,
+        settingsFlow,
+        todayTicker,
+        combine(searchOpen, searchQuery, searchFilter) { o, q, f -> Triple(o, q, f) }
+    ) { tasks, del, settings, today, (srchOpen, srchQuery, srchFilter) ->
+        val zone = ZoneId.systemDefault()
+        val now = LocalDateTime.now(zone)
+
+        fun TaskEntity.toRowUi(): TaskRowUi = TaskRowUi(
+            uid = uid,
+            displayTitle = if (summary.indexOf('\n') >= 0) summary.replace('\n', ' ') else summary,
+            stamp = TaskGrouping.formatRowStamp(this, today, zone),
+            isOverdue = TaskGrouping.isOverdue(this, now, zone),
+            isCompleted = isCompleted,
+            pinned = pinned,
+            priority = priority,
+            hasRepeat = !rrule.isNullOrBlank()
+        )
+
+        val groupedRaw = TaskGrouping.group(tasks, settings, today, zone)
+        val groupedRows = GroupedTaskRows(
+            thisWeek = groupedRaw.thisWeek.map { it.toRowUi() },
+            todo = groupedRaw.todo.map { it.toRowUi() },
+            completed = groupedRaw.completed.map { it.toRowUi() },
+            visiblePendingCount = groupedRaw.visiblePendingCount
+        )
+
+        val filtered = if (srchOpen && (srchQuery.isNotBlank() || srchFilter != "all")) {
+            val q = srchQuery.trim().lowercase()
+            tasks.filter { t ->
+                val okFilter = when (srchFilter) {
                     "pinned" -> t.pinned && !t.isCompleted
                     "dated" -> t.dueType != "none" && !t.isCompleted
                     "notes" -> t.description.isNotBlank()
@@ -125,14 +164,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 compareBy<TaskEntity> { it.isCompleted }
                     .thenBy { !it.pinned }
                     .thenBy { it.dueEpochMillis ?: Long.MAX_VALUE }
-            )
+            ).map { it.toRowUi() }
         } else {
             emptyList()
         }
 
+        ComputedListBundle(
+            grouped = groupedRows,
+            headerDateLabel = "${today.monthValue}月${today.dayOfMonth}日",
+            headerWeekdayLabel = TaskGrouping.formatChineseWeekday(today),
+            allTasksCount = tasks.size,
+            deletedCount = del.size,
+            settings = settings,
+            searchOpen = srchOpen,
+            searchQuery = srchQuery,
+            searchFilter = srchFilter,
+            searchResults = filtered
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<MainUiState> = combine(
+        computedListsFlow,
+        combine(repo.syncStatus, repo.undoCandidate, repo.feedback) { status, undo, fb ->
+            Triple(status, undo, fb)
+        },
+        combine(historyExpanded, quickInput, recognizedDate, selectedTaskUid) { h, q, r, s ->
+            LocalUi(h, q, r, s)
+        },
+        combine(showTimedAddSheet, showSettingsSheet, showSyncSheet, showTrashSheet, sharedDraft) { t, s, sy, tr, sh ->
+            ModalUi(t, s, sy, tr, sh)
+        },
+        focusQuickAddSignal
+    ) { bundle, (status, undo, fb), local, modal, focusSig ->
         MainUiState(
             grouped = bundle.grouped,
-            allTasksCount = bundle.tasks.size,
+            headerDateLabel = bundle.headerDateLabel,
+            headerWeekdayLabel = bundle.headerWeekdayLabel,
+            allTasksCount = bundle.allTasksCount,
             deletedCount = bundle.deletedCount,
             settings = bundle.settings,
             syncStatus = status,
@@ -146,11 +214,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showSyncSheet = modal.showSync,
             showTrashSheet = modal.showTrash,
             sharedDraft = modal.sharedDraft,
-            searchOpen = srch.open,
-            searchQuery = srch.query,
-            searchFilter = srch.filter,
-            searchResults = filtered,
-            focusQuickAddSignal = srch.focusSig,
+            searchOpen = bundle.searchOpen,
+            searchQuery = bundle.searchQuery,
+            searchFilter = bundle.searchFilter,
+            searchResults = bundle.searchResults,
+            focusQuickAddSignal = focusSig,
             feedbackMessage = fb
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainUiState())
@@ -352,11 +420,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private data class TaskBundle(
-        val tasks: List<TaskEntity>,
+    private data class ComputedListBundle(
+        val grouped: GroupedTaskRows,
+        val headerDateLabel: String,
+        val headerWeekdayLabel: String,
+        val allTasksCount: Int,
         val deletedCount: Int,
         val settings: UserSettings,
-        val grouped: GroupedTasks
+        val searchOpen: Boolean,
+        val searchQuery: String,
+        val searchFilter: String,
+        val searchResults: List<TaskRowUi>
     )
 
     private data class LocalUi(
@@ -372,12 +446,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val showSync: Boolean,
         val showTrash: Boolean,
         val sharedDraft: SharedTextDraft?
-    )
-
-    private data class SearchUi(
-        val open: Boolean,
-        val query: String,
-        val filter: String,
-        val focusSig: Int
     )
 }

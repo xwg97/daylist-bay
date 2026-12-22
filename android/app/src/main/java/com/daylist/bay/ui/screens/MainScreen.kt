@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,16 +35,12 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -53,10 +52,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,14 +66,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.daylist.bay.data.local.TaskEntity
-import com.daylist.bay.domain.TaskGrouping
 import com.daylist.bay.ui.MainUiState
+import com.daylist.bay.ui.TaskRowUi
 import com.daylist.bay.ui.components.BaySunriseHeaderArt
 import com.daylist.bay.ui.theme.BayColors
 import kotlinx.coroutines.delay
-import java.time.LocalDate
-import java.time.LocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,9 +92,9 @@ fun MainScreen(
     onSubmitQuickAdd: () -> Unit,
     onDismissFeedback: () -> Unit
 ) {
-    val today = remember(state.grouped) { LocalDate.now() }
-    val now = remember(state.grouped) { LocalDateTime.now() }
     val focusRequester = remember { FocusRequester() }
+    val mainListState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
 
     LaunchedEffect(state.focusQuickAddSignal) {
         if (state.focusQuickAddSignal > 0) {
@@ -208,14 +207,14 @@ fun MainScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${today.monthValue}月${today.dayOfMonth}日",
+                            text = state.headerDateLabel,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = BayColors.Ink
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "${TaskGrouping.formatChineseWeekday(today)}    ${state.grouped.visiblePendingCount} 项待办",
+                            text = "${state.headerWeekdayLabel}    ${state.grouped.visiblePendingCount} 项待办",
                             fontSize = 13.sp,
                             color = Color(0xFF3A6173)
                         )
@@ -335,20 +334,23 @@ fun MainScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = searchListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)
                         ) {
-                            item(key = "header_search") {
+                            item(key = "header_search", contentType = "header") {
                                 GroupHeader(title = "搜索结果", count = state.searchResults.size)
                             }
-                            items(state.searchResults, key = { "srch_${it.uid}" }) { task ->
+                            items(
+                                items = state.searchResults,
+                                key = { "srch_${it.uid}" },
+                                contentType = { "task" }
+                            ) { row ->
                                 TaskRowItem(
-                                    task = task,
+                                    row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
-                                    today = today,
-                                    now = now,
-                                    onToggleComplete = { onToggleComplete(task.uid) },
-                                    onClick = { onOpenDetail(task.uid) }
+                                    onToggleComplete = onToggleComplete,
+                                    onClick = onOpenDetail
                                 )
                             }
                         }
@@ -379,44 +381,49 @@ fun MainScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = mainListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)
                     ) {
                         if (grouped.thisWeek.isNotEmpty()) {
-                            item(key = "header_week") {
+                            item(key = "header_week", contentType = "header") {
                                 GroupHeader(title = "本周", count = grouped.thisWeek.size)
                             }
-                            items(grouped.thisWeek, key = { it.uid }) { task ->
+                            items(
+                                items = grouped.thisWeek,
+                                key = { it.uid },
+                                contentType = { "task" }
+                            ) { row ->
                                 TaskRowItem(
-                                    task = task,
+                                    row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
-                                    today = today,
-                                    now = now,
-                                    onToggleComplete = { onToggleComplete(task.uid) },
-                                    onClick = { onOpenDetail(task.uid) }
+                                    onToggleComplete = onToggleComplete,
+                                    onClick = onOpenDetail
                                 )
                             }
                         }
 
                         if (grouped.todo.isNotEmpty()) {
-                            item(key = "header_todo") {
+                            item(key = "header_todo", contentType = "header") {
                                 if (grouped.thisWeek.isNotEmpty()) Spacer(Modifier.height(10.dp))
                                 GroupHeader(title = "未完成", count = grouped.todo.size)
                             }
-                            items(grouped.todo, key = { it.uid }) { task ->
+                            items(
+                                items = grouped.todo,
+                                key = { it.uid },
+                                contentType = { "task" }
+                            ) { row ->
                                 TaskRowItem(
-                                    task = task,
+                                    row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
-                                    today = today,
-                                    now = now,
-                                    onToggleComplete = { onToggleComplete(task.uid) },
-                                    onClick = { onOpenDetail(task.uid) }
+                                    onToggleComplete = onToggleComplete,
+                                    onClick = onOpenDetail
                                 )
                             }
                         }
 
                         if (grouped.completed.isNotEmpty()) {
-                            item(key = "header_completed_toggle") {
+                            item(key = "header_completed_toggle", contentType = "toggle") {
                                 Spacer(Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier
@@ -440,14 +447,16 @@ fun MainScreen(
                             }
 
                             if (state.historyExpanded) {
-                                items(grouped.completed, key = { "done_${it.uid}" }) { task ->
+                                items(
+                                    items = grouped.completed,
+                                    key = { "done_${it.uid}" },
+                                    contentType = { "task" }
+                                ) { row ->
                                     TaskRowItem(
-                                        task = task,
+                                        row = row,
                                         fontSizeSp = state.settings.fontSizeSp,
-                                        today = today,
-                                        now = now,
-                                        onToggleComplete = { onToggleComplete(task.uid) },
-                                        onClick = { onOpenDetail(task.uid) }
+                                        onToggleComplete = onToggleComplete,
+                                        onClick = onOpenDetail
                                     )
                                 }
                             }
@@ -631,112 +640,104 @@ private fun GroupHeader(title: String, count: Int) {
 
 @Composable
 private fun TaskRowItem(
-    task: TaskEntity,
+    row: TaskRowUi,
     fontSizeSp: Int,
-    today: LocalDate,
-    now: LocalDateTime,
-    onToggleComplete: () -> Unit,
-    onClick: () -> Unit
+    onToggleComplete: (String) -> Unit,
+    onClick: (String) -> Unit
 ) {
-    val stamp = TaskGrouping.formatRowStamp(task, today)
-    val overdue = TaskGrouping.isOverdue(task, now)
-    val prioColor = if (!task.isCompleted) BayColors.priorityColor(task.priority) else null
+    val prioColor = if (!row.isCompleted) BayColors.priorityColor(row.priority) else null
+    val borderColor = prioColor ?: BayColors.CircleBorder
+    val fillColor = prioColor?.copy(alpha = 0.10f) ?: Color.Transparent
+    val strokeDp = if (prioColor != null) 2.dp else 1.5.dp
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Checkbox circle with generous touch target
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleComplete),
-                contentAlignment = Alignment.Center
-            ) {
-                if (task.isCompleted) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(BayColors.CompletedCheckBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "恢复待办",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                } else {
-                    val borderColor = prioColor ?: BayColors.CircleBorder
-                    val fillColor = prioColor?.copy(alpha = 0.10f) ?: Color.Transparent
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(fillColor)
-                            .border(if (prioColor != null) 2.dp else 1.5.dp, borderColor, CircleShape)
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            Text(
-                text = task.summary.replace("\n", " "),
-                fontSize = fontSizeSp.sp,
-                fontWeight = if (task.pinned && !task.isCompleted) FontWeight.Bold else FontWeight.Normal,
-                color = when {
-                    task.isCompleted -> BayColors.CompletedText
-                    task.pinned -> BayColors.PinnedText
-                    else -> BayColors.Ink
-                },
-                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            if (!task.rrule.isNullOrBlank()) {
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Outlined.Repeat,
-                    contentDescription = "重复",
-                    tint = if (task.isCompleted) BayColors.CompletedText else BayColors.Muted,
-                    modifier = Modifier.size(14.dp)
+            .clickable { onClick(row.uid) }
+            .drawBehind {
+                val y = size.height - 0.8.dp.toPx() * 0.5f
+                drawLine(
+                    color = BayColors.Divider,
+                    start = Offset(42.dp.toPx(), y),
+                    end = Offset(size.width - 6.dp.toPx(), y),
+                    strokeWidth = 0.8.dp.toPx()
                 )
             }
-
-            if (stamp.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stamp,
-                    fontSize = (fontSizeSp - 2).coerceIn(12, 14).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = when {
-                        task.isCompleted -> BayColors.CompletedText
-                        overdue -> BayColors.Hot
-                        else -> BayColors.Muted
-                    },
-                    maxLines = 1
+            .padding(horizontal = 6.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Lightweight checkbox drawn via drawBehind (no extra Box/clip layers)
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clickable { onToggleComplete(row.uid) }
+                .drawBehind {
+                    val radius = 10.dp.toPx()
+                    if (row.isCompleted) {
+                        drawCircle(color = BayColors.CompletedCheckBg, radius = radius)
+                    } else {
+                        if (fillColor != Color.Transparent) {
+                            drawCircle(color = fillColor, radius = radius)
+                        }
+                        drawCircle(
+                            color = borderColor,
+                            radius = radius - strokeDp.toPx() * 0.5f,
+                            style = Stroke(width = strokeDp.toPx())
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (row.isCompleted) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "恢复待办",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
 
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 42.dp, end = 6.dp),
-            thickness = 0.8.dp,
-            color = BayColors.Divider
+        Spacer(Modifier.width(8.dp))
+
+        Text(
+            text = row.displayTitle,
+            fontSize = fontSizeSp.sp,
+            fontWeight = if (row.pinned && !row.isCompleted) FontWeight.Bold else FontWeight.Normal,
+            color = when {
+                row.isCompleted -> BayColors.CompletedText
+                row.pinned -> BayColors.PinnedText
+                else -> BayColors.Ink
+            },
+            textDecoration = if (row.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
+
+        if (row.hasRepeat) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Outlined.Repeat,
+                contentDescription = "重复",
+                tint = if (row.isCompleted) BayColors.CompletedText else BayColors.Muted,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+
+        if (row.stamp.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = row.stamp,
+                fontSize = (fontSizeSp - 2).coerceIn(12, 14).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = when {
+                    row.isCompleted -> BayColors.CompletedText
+                    row.isOverdue -> BayColors.Hot
+                    else -> BayColors.Muted
+                },
+                maxLines = 1
+            )
+        }
     }
 }

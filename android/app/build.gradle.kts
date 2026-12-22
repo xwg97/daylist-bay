@@ -13,8 +13,8 @@ android {
         applicationId = "com.daylist.bay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.1.0"
+        versionCode = 7
+        versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -46,7 +46,8 @@ android {
         release {
             resValue("string", "app_name", "日笺")
             resValue("string", "widget_name", "日笺 · 待办清单")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -56,6 +57,18 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+        create("coexist") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".v2dev"
+            versionNameSuffix = "-v2dev"
+            resValue("string", "app_name", "日笺 v2")
+            resValue("string", "widget_name", "日笺 v2 · 待办清单")
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 

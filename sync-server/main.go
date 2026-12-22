@@ -20,7 +20,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const appVersion = "2.1.0"
+const appVersion = "2.1.1"
 
 type Server struct {
 	store         *Store

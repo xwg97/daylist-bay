@@ -75,7 +75,7 @@ from ui_widgets import (
     txt,
 )
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 
 DEFAULTS = dict(
     opacity=100,
