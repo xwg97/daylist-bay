@@ -29,7 +29,9 @@ fi
 echo "==> [2/7] Creating isolated daylist-sync system user and directories"
 id -u daylist-sync >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin daylist-sync
 install -d -m 0755 /opt/daylist-sync
-install -d -m 0750 -o daylist-sync -g daylist-sync /var/lib/daylist-sync /etc/daylist-sync /var/backups/daylist-sync
+install -d -m 0750 -o daylist-sync -g daylist-sync /var/lib/daylist-sync
+install -d -m 0750 -o root -g daylist-sync /etc/daylist-sync
+install -d -m 0700 /var/backups/daylist-sync
 
 echo "==> [3/7] Detecting existing HTTPS certificate (strictly read-only)"
 try_cert_pair() {
@@ -117,7 +119,7 @@ else
   cat >/etc/daylist-sync/env <<EOF
 DAYLIST_ADDR=$LISTEN_ADDR
 DAYLIST_DB=/var/lib/daylist-sync/daylist-sync.db
-DAYLIST_ALLOW_REGISTER=true
+DAYLIST_ALLOW_REGISTER=false
 $ENV_TLS_LINES
 EOF
   chmod 0640 /etc/daylist-sync/env
@@ -137,7 +139,11 @@ Group=daylist-sync
 EnvironmentFile=/etc/daylist-sync/env
 ExecStart=/opt/daylist-sync/daylist-sync
 Restart=on-failure
-RestartSec=3
+RestartSec=5
+CPUQuota=35%
+MemoryMax=192M
+TasksMax=64
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -153,7 +159,18 @@ cat >/opt/daylist-sync/backup.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -f /var/lib/daylist-sync/daylist-sync.db ]]; then
-  cp -f /var/lib/daylist-sync/daylist-sync.db "/var/backups/daylist-sync/daylist-sync-$(date +%F).db"
+  umask 077
+  python3 - <<'PY'
+import sqlite3,datetime,os
+dest='/var/backups/daylist-sync/daylist-sync-'+datetime.date.today().isoformat()+'.db'
+src=sqlite3.connect('file:/var/lib/daylist-sync/daylist-sync.db?mode=ro',uri=True)
+dst=sqlite3.connect(dest+'.tmp')
+src.backup(dst)
+assert dst.execute('pragma integrity_check').fetchone()[0]=='ok'
+dst.close()
+src.close()
+os.replace(dest+'.tmp',dest)
+PY
   find /var/backups/daylist-sync -name 'daylist-sync-*.db' -mtime +14 -delete
 fi
 if [[ -x /opt/daylist-sync/sync-cert.sh ]]; then

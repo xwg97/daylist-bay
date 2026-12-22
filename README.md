@@ -55,3 +55,9 @@ DAYLIST_ADDR=":8444" DAYLIST_DB="./data/daylist-sync.db" ./daylist-sync-linux-am
 ## 开源协议
 
 [MIT License](LICENSE)
+
+### 并行部署注意事项
+
+使用 `sync-server/deploy/install-daylist-sync.sh` 时，系统需提供 Python 3 和 sqlite3 标准库。安装脚本默认关闭注册，服务限制为 192 MB 内存和单核 35% CPU。首次注册请仅在受信任的本机或 SSH 隧道内临时开放注册，完成后恢复 `DAYLIST_ALLOW_REGISTER=false` 并重启该同步服务，核对 `/healthz`。维护任务每小时更新当日 SQLite 在线备份。备份和证书应另外妥善保管。
+
+Android 工程当前的 release 构建使用调试签名，适用于测试。分发正式应用前请配置独立的发布签名，勿提交签名文件或口令。

@@ -386,40 +386,43 @@ class SyncEngine:
         # 2. Push dirty local changes
         dirty = self.db.get_dirty()
         if dirty:
-            batch = []
-            for t in dirty:
-                ct = encrypt_task(data_key, t.id, t.version, t.to_payload())
-                batch.append(
-                    {
-                        "item_id": t.id,
-                        "base_version": t.base_version,
-                        "version": t.version,
-                        "deleted": t.is_deleted,
-                        "ciphertext": ct,
-                    }
-                )
-            push_res = client.push(batch)
-            for acc in push_res.get("accepted") or []:
-                self.db.mark_synced(acc["item_id"], int(acc["version"]))
-            conflicts = push_res.get("conflicts") or []
-            for conf in conflicts:
-                if conf.get("ciphertext"):
-                    dec = decrypt_task(
-                        data_key,
-                        conf["item_id"],
-                        int(conf["server_version"]),
-                        conf["ciphertext"],
+            had_conflicts = False
+            for offset in range(0, len(dirty), 200):
+                batch = []
+                for t in dirty[offset:offset + 200]:
+                    ct = encrypt_task(data_key, t.id, t.version, t.to_payload())
+                    batch.append(
+                        {
+                            "item_id": t.id,
+                            "base_version": t.base_version,
+                            "version": t.version,
+                            "deleted": t.is_deleted,
+                            "ciphertext": ct,
+                        }
                     )
-                    rec = TaskRecord.from_payload(
-                        dec,
-                        version=int(conf["server_version"]),
-                        base_version=int(conf["server_version"]),
-                        dirty=False,
-                    )
-                    self.db.apply_remote(rec)
-                    changed = True
+                push_res = client.push(batch)
+                for acc in push_res.get("accepted") or []:
+                    self.db.mark_synced(acc["item_id"], int(acc["version"]))
+                conflicts = push_res.get("conflicts") or []
+                had_conflicts |= bool(conflicts)
+                for conf in conflicts:
+                    if conf.get("ciphertext"):
+                        dec = decrypt_task(
+                            data_key,
+                            conf["item_id"],
+                            int(conf["server_version"]),
+                            conf["ciphertext"],
+                        )
+                        rec = TaskRecord.from_payload(
+                            dec,
+                            version=int(conf["server_version"]),
+                            base_version=int(conf["server_version"]),
+                            dirty=False,
+                        )
+                        self.db.apply_remote(rec)
+                        changed = True
             # If conflicts spawned conflict copies, push them on the next pass
-            if conflicts:
+            if had_conflicts:
                 self._sync_relay()
         return changed
 
