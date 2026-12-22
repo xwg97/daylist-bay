@@ -15,6 +15,14 @@
   - Windows 端右下角不抢焦点海湾通知卡片（支持直接完成/稍后提醒）；
   - Android 端支持自由拖动边框缩放的自适应桌面小组件（适配 OriginOS 7 等国产系统）与精准锁屏闹钟。
 
+## 下载安装（GitHub Releases）
+
+前往 [Releases 页面](https://github.com/xwg97/daylist-bay/releases) 下载对应平台文件：
+
+- **Windows 桌面端**：`DayListBay-<版本号>.zip` — 解压后直接运行 `DayListBay.exe`（本地优先，免安装）。
+- **Android 手机端**：`DayListBay-<版本号>.apk` — 直接安装，支持桌面自由缩放小组件与扫码配对。
+- **Linux 同步服务端（可选自建）**：`daylist-sync-<版本号>` — 零依赖静态单文件（Linux amd64）。
+
 ## 仓库结构
 
 ```text

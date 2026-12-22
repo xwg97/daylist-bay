@@ -20,6 +20,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const appVersion = "2.0.2"
+
 type Server struct {
 	store         *Store
 	hub           *Hub
@@ -95,7 +97,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"service":        "daylist-sync",
-		"version":        "2.0.0",
+		"version":        appVersion,
 		"allow_register": s.allowRegister,
 	})
 }
@@ -405,7 +407,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	log.Printf("daylist-sync v2.0.0 listening on %s (db=%s, allow_register=%v)", addr, dbPath, allowReg)
+	log.Printf("daylist-sync v%s listening on %s (db=%s, allow_register=%v)", appVersion, addr, dbPath, allowReg)
 	if tlsCert != "" && tlsKey != "" {
 		reloader, err := newCertReloader(tlsCert, tlsKey)
 		if err != nil {

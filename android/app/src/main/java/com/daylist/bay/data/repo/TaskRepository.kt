@@ -306,39 +306,45 @@ class TaskRepository(
             if (!res.hasMore) break
         }
 
-        // 2. Push dirty local items
+        // 2. Push dirty local items in batches of 200 (staying well under server 500-item batch limit)
         val dirty = dao.getDirty()
         if (dirty.isNotEmpty()) {
-            val arr = JSONArray()
-            for (t in dirty) {
-                val ct = E2eeCrypto.encryptTask(dataKey, t.uid, t.version, t.toPayloadJson())
-                arr.put(
-                    JSONObject().apply {
-                        put("item_id", t.uid)
-                        put("base_version", t.baseVersion)
-                        put("version", t.version)
-                        put("deleted", t.isDeleted)
-                        put("ciphertext", ct)
-                    }
-                )
-            }
-            val pushRes = client.push(arr)
-            for (acc in pushRes.accepted) {
-                dao.markSynced(acc.itemId, acc.version)
-            }
-            if (pushRes.conflicts.isNotEmpty()) {
-                for (conf in pushRes.conflicts) {
-                    if (conf.ciphertext.isNotBlank()) {
-                        val dec = E2eeCrypto.decryptTask(dataKey, conf.itemId, conf.serverVersion, conf.ciphertext)
-                        val remote = TaskEntity.fromPayloadJson(
-                            dec,
-                            version = conf.serverVersion,
-                            baseVersion = conf.serverVersion,
-                            dirty = false
-                        )
-                        applyRemoteWithConflictPreserve(remote)
+            var hadConflicts = false
+            for (chunk in dirty.chunked(200)) {
+                val arr = JSONArray()
+                for (t in chunk) {
+                    val ct = E2eeCrypto.encryptTask(dataKey, t.uid, t.version, t.toPayloadJson())
+                    arr.put(
+                        JSONObject().apply {
+                            put("item_id", t.uid)
+                            put("base_version", t.baseVersion)
+                            put("version", t.version)
+                            put("deleted", t.isDeleted)
+                            put("ciphertext", ct)
+                        }
+                    )
+                }
+                val pushRes = client.push(arr)
+                for (acc in pushRes.accepted) {
+                    dao.markSynced(acc.itemId, acc.version)
+                }
+                if (pushRes.conflicts.isNotEmpty()) {
+                    hadConflicts = true
+                    for (conf in pushRes.conflicts) {
+                        if (conf.ciphertext.isNotBlank()) {
+                            val dec = E2eeCrypto.decryptTask(dataKey, conf.itemId, conf.serverVersion, conf.ciphertext)
+                            val remote = TaskEntity.fromPayloadJson(
+                                dec,
+                                version = conf.serverVersion,
+                                baseVersion = conf.serverVersion,
+                                dirty = false
+                            )
+                            applyRemoteWithConflictPreserve(remote)
+                        }
                     }
                 }
+            }
+            if (hadConflicts) {
                 // Second pass pushes any newly generated conflict copies
                 syncRelayInternal(cfg)
             }

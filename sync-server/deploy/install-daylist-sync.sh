@@ -161,15 +161,23 @@ set -euo pipefail
 if [[ -f /var/lib/daylist-sync/daylist-sync.db ]]; then
   umask 077
   python3 - <<'PY'
-import sqlite3,datetime,os
-dest='/var/backups/daylist-sync/daylist-sync-'+datetime.date.today().isoformat()+'.db'
-src=sqlite3.connect('file:/var/lib/daylist-sync/daylist-sync.db?mode=ro',uri=True)
-dst=sqlite3.connect(dest+'.tmp')
+import sqlite3, datetime, os
+dest = '/var/backups/daylist-sync/daylist-sync-' + datetime.date.today().isoformat() + '.db'
+tmp = dest + '.tmp'
+for extra in (tmp, tmp + '-wal', tmp + '-shm'):
+    if os.path.exists(extra):
+        os.remove(extra)
+src = sqlite3.connect('file:/var/lib/daylist-sync/daylist-sync.db?mode=ro', uri=True)
+dst = sqlite3.connect(tmp)
 src.backup(dst)
-assert dst.execute('pragma integrity_check').fetchone()[0]=='ok'
+dst.execute('PRAGMA journal_mode=DELETE')
+assert dst.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
 dst.close()
 src.close()
-os.replace(dest+'.tmp',dest)
+os.replace(tmp, dest)
+for extra in (tmp + '-wal', tmp + '-shm', dest + '-wal', dest + '-shm'):
+    if os.path.exists(extra):
+        os.remove(extra)
 PY
   find /var/backups/daylist-sync -name 'daylist-sync-*.db' -mtime +14 -delete
 fi

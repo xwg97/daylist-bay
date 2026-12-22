@@ -73,6 +73,8 @@ from ui_widgets import (
     txt,
 )
 
+APP_VERSION = "2.0.2"
+
 DEFAULTS = dict(
     opacity=100,
     size=14,
@@ -1378,7 +1380,7 @@ class BayV2(QWidget):
     def setup_tray(self) -> None:
         QApplication.setQuitOnLastWindowClosed(False)
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
-        self.tray.setToolTip("日笺 · 海湾 v2")
+        self.tray.setToolTip(f"日笺 · 海湾 v{APP_VERSION}")
         tm = QMenu()
         tm.setFont(font(14))
         tm.addAction("显示日笺", self.request_wake)

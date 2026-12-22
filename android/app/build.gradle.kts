@@ -13,8 +13,8 @@ android {
         applicationId = "com.daylist.bay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.1"
+        versionCode = 5
+        versionName = "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -27,9 +27,11 @@ android {
             applicationIdSuffix = ".v2dev"
             versionNameSuffix = "-v2dev"
             resValue("string", "app_name", "日笺 v2")
+            resValue("string", "widget_name", "日笺 v2 · 待办清单")
         }
         release {
             resValue("string", "app_name", "日笺")
+            resValue("string", "widget_name", "日笺 · 待办清单")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
