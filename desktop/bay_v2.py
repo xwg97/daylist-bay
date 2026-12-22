@@ -51,33 +51,35 @@ from local_db import LocalDB, TaskRecord
 from secret_dpapi import load_secret_json, save_secret_json
 from sync_engine import RelaySyncClient, SyncConfig, SyncEngine, WebDavE2EEClient
 from ui_widgets import (
+    THEME,
     Choice,
     Paper,
     Picker,
     PrefsDialog,
     Sheet,
-    accent,
     action,
-    bg,
+    app_stylesheet,
     build_app_icon,
     confirm_remove,
     font,
-    hot,
     icon,
-    ink,
-    muted,
+    make_menu,
+    menu_stylesheet,
     pt,
     render_qr_pixmap,
+    restyle_tool,
     scene,
+    set_theme_mode,
     stroke,
     style_combo,
     tool,
     txt,
 )
 
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.2.0"
 
 DEFAULTS = dict(
+    theme="system",
     opacity=100,
     size=14,
     width=372,
@@ -123,6 +125,8 @@ def load_settings(path: pathlib.Path, demo_mode: bool) -> dict:
     for k, vals in [("lead", [0, 5, 10, 15, 30, 60]), ("snooze", [5, 10, 15, 30, 60]), ("interval", [15, 30, 60, 180, 300])]:
         if d[k] not in vals:
             d[k] = DEFAULTS[k]
+    if d["theme"] not in ("system", "light", "dark"):
+        d["theme"] = DEFAULTS["theme"]
     if not demo_mode and sys.platform == "win32":
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
@@ -160,19 +164,18 @@ class ReminderToast(QWidget):
         self.task_id = task.id
         self._title = task.title
         self.mins = mins
-        self.setWindowTitle("日笺 · 任务提醒")
+        t = THEME
+        self.setWindowTitle("日笺 · 提醒")
         self.setFixedWidth(344)
         self.setStyleSheet(
-            """
-            QWidget{background:transparent}
-            QLabel{background:transparent;color:#18354C}
-            QPushButton{padding:6px 11px;border:none;border-radius:8px;background:#EAF3F5;color:#215B69}
-            QPushButton:hover{background:#D8EDF1}
-            QPushButton#primary{background:#146C80;color:white}
-            QPushButton#primary:hover{background:#0E5566}
-            QPushButton#closebtn{padding:0;background:transparent;color:#577080;border-radius:7px}
-            QPushButton#closebtn:hover{background:#E3EFF2;color:#18354C}
-            """
+            "QWidget{background:transparent}"
+            f"QLabel{{background:transparent;color:{t['ink']}}}"
+            f"QPushButton{{padding:6px 11px;border:none;border-radius:8px;background:{t['chip_bg']};color:{t['chip_fg']}}}"
+            f"QPushButton:hover{{background:{t['chip_hover']}}}"
+            f"QPushButton#primary{{background:{t['accent']};color:white}}"
+            f"QPushButton#primary:hover{{background:{t['accent_hover']}}}"
+            f"QPushButton#closebtn{{padding:0;background:transparent;color:{t['muted']};border-radius:7px}}"
+            f"QPushButton#closebtn:hover{{background:{t['chip_bg']};color:{t['ink']}}}"
         )
         col = QVBoxLayout(self)
         col.setContentsMargins(18, 13, 14, 13)
@@ -184,7 +187,7 @@ class ReminderToast(QWidget):
         if not win.windowIcon().isNull():
             ico.setPixmap(win.windowIcon().pixmap(16, 16))
         head.addWidget(ico)
-        head.addWidget(txt("日笺 · 任务提醒", 12, accent, True))
+        head.addWidget(txt("日笺 · 提醒", 12, t["accent"], True))
         head.addStretch()
         xbtn = action("×", self.close)
         xbtn.setObjectName("closebtn")
@@ -192,10 +195,10 @@ class ReminderToast(QWidget):
         xbtn.setFont(font(16))
         head.addWidget(xbtn)
         col.addLayout(head)
-        body = txt(task.title, 15, ink, True)
+        body = txt(task.title, 15, t["ink"], True)
         body.setWordWrap(True)
         col.addWidget(body)
-        col.addWidget(txt("到期时间  " + due.strftime("%m 月 %d 日  %H:%M"), 13, muted))
+        col.addWidget(txt(due.strftime("%m 月 %d 日  %H:%M"), 13, t["muted"]))
         col.addSpacing(3)
         bar = QHBoxLayout()
         bar.setSpacing(7)
@@ -231,16 +234,17 @@ class ReminderToast(QWidget):
             self.win.request_wake()
 
     def paintEvent(self, e):
+        t = THEME
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 14, 14)
         p.setClipPath(path)
-        p.fillPath(path, QColor("#FBFDFE"))
-        p.fillRect(0, 0, 5, self.height(), QColor(accent))
+        p.fillPath(path, QColor(t["bg"]))
+        p.fillRect(0, 0, 5, self.height(), QColor(t["accent"]))
         p.setClipping(False)
         p.setBrush(Qt.NoBrush)
-        p.setPen(stroke("#B8D2DB", 1))
+        p.setPen(stroke(t["sheet_border"], 1))
         p.drawPath(path)
 
     def closeEvent(self, e):
@@ -260,12 +264,13 @@ class SyncDialog(Sheet):
         self.setFixedWidth(448)
         cfg = win.sync_config
 
+        t = THEME
         col = QVBoxLayout(self)
         col.setContentsMargins(22, 18, 22, 20)
         col.setSpacing(12)
 
         head = QHBoxLayout()
-        head.addWidget(txt("多端同步与配对（端到端加密）", 17, ink, True))
+        head.addWidget(txt("多端同步", 17, t["ink"], True))
         head.addStretch()
         xbtn = action("×", self.reject)
         xbtn.setFixedSize(28, 28)
@@ -276,10 +281,10 @@ class SyncDialog(Sheet):
         self.tabs.setExpanding(True)
         self.tabs.setDrawBase(False)
         self.tabs.setStyleSheet(
-            "QTabBar::tab{padding:8px 10px;color:#567487;background:#EBF3F5;border-radius:7px}"
-            "QTabBar::tab:selected{background:#146C80;color:white}"
+            f"QTabBar::tab{{padding:8px 10px;color:{t['tab_fg']};background:{t['tab_bg']};border-radius:7px}}"
+            f"QTabBar::tab:selected{{background:{t['accent']};color:white}}"
         )
-        for label in ("本机离线", "日笺实时同步", "坚果云 / WebDAV"):
+        for label in ("本机离线", "日笺实时同步", "WebDAV"):
             self.tabs.addTab(label)
         col.addWidget(self.tabs)
 
@@ -292,10 +297,9 @@ class SyncDialog(Sheet):
         l0 = QVBoxLayout(p0)
         l0.setContentsMargins(0, 6, 0, 6)
         l0.setSpacing(10)
-        tip0 = txt("所有待办 100% 保存在本机 SQLite 数据库中，不连接任何外部服务器。", 13, muted)
-        tip0.setWordWrap(True)
+        tip0 = txt("数据仅保存在本机", 13, t["muted"])
         l0.addWidget(tip0)
-        btn_off = action("切换为纯本机离线模式", self._save_offline)
+        btn_off = action("使用本机离线", self._save_offline)
         btn_off.setObjectName("primary")
         l0.addWidget(btn_off)
         l0.addStretch()
@@ -307,32 +311,32 @@ class SyncDialog(Sheet):
         l1.setContentsMargins(0, 4, 0, 4)
         l1.setSpacing(8)
         self.relay_url = QLineEdit(cfg.server_url)
-        self.relay_url.setPlaceholderText("例如：https://sync.example.com:8444")
+        self.relay_url.setPlaceholderText("服务地址")
         self.relay_user = QLineEdit(cfg.username)
-        self.relay_user.setPlaceholderText("同步账号（2～64 位）")
+        self.relay_user.setPlaceholderText("同步账号")
         self.relay_pass = QLineEdit()
         self.relay_pass.setEchoMode(QLineEdit.Password)
-        self.relay_pass.setPlaceholderText("端到端加密同步口令（至少 6 位，服务器不可见）")
-        for lbl, w in [("同步服务地址", self.relay_url), ("同步账号", self.relay_user), ("同步口令", self.relay_pass)]:
-            l1.addWidget(txt(lbl, 12, muted))
+        self.relay_pass.setPlaceholderText("同步口令")
+        for lbl, w in [("服务地址", self.relay_url), ("同步账号", self.relay_user), ("同步口令", self.relay_pass)]:
+            l1.addWidget(txt(lbl, 12, t["muted"]))
             l1.addWidget(w)
 
         row1 = QHBoxLayout()
-        b_reg = action("注册新账号", lambda: self._relay_auth(register=True))
-        b_login = action("登录并实时同步", lambda: self._relay_auth(register=False))
+        b_reg = action("注册", lambda: self._relay_auth(register=True))
+        b_login = action("登录并同步", lambda: self._relay_auth(register=False))
         b_login.setObjectName("primary")
         row1.addWidget(b_reg)
         row1.addWidget(b_login)
         l1.addLayout(row1)
 
-        self.btn_pair_relay = action("生成手机扫码配对码（1 秒连接）", self._show_relay_qr)
+        self.btn_pair_relay = action("手机扫码配对", self._show_relay_qr)
         self.btn_pair_relay.setEnabled(cfg.is_relay_ready)
-        self.btn_devices = action("已连接设备管理", self._open_devices)
+        self.btn_devices = action("已连接设备", self._open_devices)
         self.btn_devices.setEnabled(cfg.is_relay_ready)
         row_dev = QHBoxLayout()
         row_dev.setSpacing(8)
-        row_dev.addWidget(self.btn_pair_relay, 3)
-        row_dev.addWidget(self.btn_devices, 2)
+        row_dev.addWidget(self.btn_pair_relay, 1)
+        row_dev.addWidget(self.btn_devices, 1)
         l1.addLayout(row_dev)
         self.stack.addWidget(p1)
 
@@ -342,45 +346,45 @@ class SyncDialog(Sheet):
         l2.setContentsMargins(0, 4, 0, 4)
         l2.setSpacing(8)
         self.dav_preset = style_combo(QComboBox())
-        self.dav_preset.addItems(["坚果云（国内免服务器推荐）", "Nextcloud", "自定义 WebDAV"])
+        self.dav_preset.addItems(["坚果云", "Nextcloud", "自定义"])
         self.dav_url = QLineEdit(cfg.webdav_url or "https://dav.jianguoyun.com/dav/DayListBay/")
         self.dav_user = QLineEdit(cfg.webdav_user)
-        self.dav_user.setPlaceholderText("网盘账号 / 邮箱")
+        self.dav_user.setPlaceholderText("网盘账号")
         self.dav_pass = QLineEdit(cfg.webdav_pass)
         self.dav_pass.setEchoMode(QLineEdit.Password)
-        self.dav_pass.setPlaceholderText("WebDAV 应用专用密码")
+        self.dav_pass.setPlaceholderText("应用密码")
         self.dav_secret = QLineEdit()
         self.dav_secret.setEchoMode(QLineEdit.Password)
-        self.dav_secret.setPlaceholderText("本地端到端加密口令（多端填一致）")
+        self.dav_secret.setPlaceholderText("加密口令")
 
         def on_preset(idx: int):
             if idx == 0:
                 self.dav_url.setText("https://dav.jianguoyun.com/dav/DayListBay/")
             elif idx == 1:
-                self.dav_url.setPlaceholderText("https://你的Nextcloud/remote.php/dav/files/账号/DayListBay/")
+                self.dav_url.setPlaceholderText("https://nextcloud/remote.php/dav/files/user/DayListBay/")
 
         self.dav_preset.currentIndexChanged.connect(on_preset)
         for lbl, w in [
-            ("网盘预设", self.dav_preset),
-            ("WebDAV 目录地址", self.dav_url),
+            ("预设", self.dav_preset),
+            ("WebDAV 地址", self.dav_url),
             ("账号", self.dav_user),
-            ("应用专用密码", self.dav_pass),
-            ("端到端加密口令", self.dav_secret),
+            ("应用密码", self.dav_pass),
+            ("加密口令", self.dav_secret),
         ]:
-            l2.addWidget(txt(lbl, 12, muted))
+            l2.addWidget(txt(lbl, 12, t["muted"]))
             l2.addWidget(w)
 
         row2 = QHBoxLayout()
         b_dav_save = action("保存并同步", self._save_webdav)
         b_dav_save.setObjectName("primary")
-        self.btn_pair_dav = action("生成手机扫码配对码", self._show_webdav_qr)
+        self.btn_pair_dav = action("手机扫码配对", self._show_webdav_qr)
         self.btn_pair_dav.setEnabled(cfg.is_webdav_ready)
         row2.addWidget(b_dav_save)
         row2.addWidget(self.btn_pair_dav)
         l2.addLayout(row2)
         self.stack.addWidget(p2)
 
-        self.status_lbl = txt("", 12, accent)
+        self.status_lbl = txt("", 12, t["accent"])
         self.status_lbl.setWordWrap(True)
         col.addWidget(self.status_lbl)
 
@@ -405,7 +409,7 @@ class SyncDialog(Sheet):
             self.win.apply_sync_config(new_cfg)
             self.btn_pair_relay.setEnabled(True)
             self.btn_devices.setEnabled(True)
-            self.status_lbl.setText("已连接并启动 WebSocket 秒级实时同步，可立即点下方生成手机扫码配对码。")
+            self.status_lbl.setText("已连接并启动实时同步")
         except Exception as ex:
             self.status_lbl.setText(f"连接失败：{ex}")
 
@@ -424,7 +428,7 @@ class SyncDialog(Sheet):
         try:
             client = RelaySyncClient(cfg.server_url, cfg.access_token)
             qr_payload, ttl = client.create_pairing_qr(cfg)
-            self._open_qr_popup(qr_payload, f"用手机端「日笺 v2 → 右上角云朵 → 扫码 1 秒配对」，单次有效（{ttl} 秒）")
+            self._open_qr_popup(qr_payload, f"单次有效（{ttl} 秒）")
         except Exception as ex:
             self.status_lbl.setText(f"生成配对码失败：{ex}")
 
@@ -469,22 +473,24 @@ class SyncDialog(Sheet):
             },
             separators=(",", ":"),
         )
-        self._open_qr_popup(payload, "用手机端日笺扫描此二维码导入加密网盘同步配置")
+        self._open_qr_popup(payload, "手机扫码导入配置")
 
     def _open_qr_popup(self, payload: str, subtitle: str) -> None:
+        t = THEME
         dlg = Sheet(self)
         dlg.setFixedWidth(320)
         box = QVBoxLayout(dlg)
         box.setContentsMargins(20, 18, 20, 18)
         box.setSpacing(10)
-        box.addWidget(txt("手机扫码配对", 17, ink, True))
+        box.addWidget(txt("手机扫码配对", 17, t["ink"], True))
         lbl = QLabel()
         lbl.setAlignment(Qt.AlignCenter)
         lbl.setPixmap(render_qr_pixmap(payload, 240))
         box.addWidget(lbl)
-        sub = txt(subtitle, 12, muted)
-        sub.setWordWrap(True)
-        box.addWidget(sub)
+        if subtitle:
+            sub = txt(subtitle, 12, t["muted"])
+            sub.setAlignment(Qt.AlignCenter)
+            box.addWidget(sub)
         ok = action("关闭", dlg.accept)
         ok.setObjectName("primary")
         box.addWidget(ok)
@@ -497,16 +503,17 @@ class DevicesDialog(Sheet):
 
     def __init__(self, parent, cfg: SyncConfig):
         super().__init__(parent)
+        t = THEME
         self.cfg = cfg
-        self.setFixedWidth(430)
-        self.setWindowTitle("已连接设备管理")
+        self.setFixedWidth(420)
+        self.setWindowTitle("已连接设备")
 
         col = QVBoxLayout(self)
         col.setContentsMargins(22, 18, 22, 18)
         col.setSpacing(10)
 
         head = QHBoxLayout()
-        head.addWidget(txt("已连接设备", 17, ink, True))
+        head.addWidget(txt("已连接设备", 17, t["ink"], True))
         head.addStretch()
         ref = action("刷新", self.reload_devices)
         xbtn = action("×", self.accept)
@@ -515,15 +522,11 @@ class DevicesDialog(Sheet):
         head.addWidget(xbtn)
         col.addLayout(head)
 
-        sub = txt("移除旧设备或丢失的手机后，该设备的同步令牌与长连接会立即失效。", 12, muted)
-        sub.setWordWrap(True)
-        col.addWidget(sub)
-
         self.list_box = QVBoxLayout()
         self.list_box.setSpacing(6)
         col.addLayout(self.list_box)
 
-        self.status = txt("", 12, accent)
+        self.status = txt("", 12, t["accent"])
         self.status.setWordWrap(True)
         col.addWidget(self.status)
 
@@ -537,8 +540,9 @@ class DevicesDialog(Sheet):
                 w.deleteLater()
 
     def reload_devices(self) -> None:
+        t = THEME
         self._clear_list()
-        self.status.setText("正在加载设备列表…")
+        self.status.setText("加载中…")
         QApplication.processEvents()
         try:
             client = RelaySyncClient(self.cfg.server_url, self.cfg.access_token)
@@ -547,7 +551,7 @@ class DevicesDialog(Sheet):
             self.status.setText(f"加载失败：{ex}")
             return
         if not devices:
-            self.list_box.addWidget(txt("暂无设备记录", 13, muted))
+            self.list_box.addWidget(txt("暂无设备", 13, t["muted"]))
         for d in devices:
             did = str(d.get("device_id") or "")
             dname = str(d.get("device_name") or "未命名设备")
@@ -557,23 +561,23 @@ class DevicesDialog(Sheet):
 
             card = QFrame()
             card.setObjectName("itemCard")
-            card.setStyleSheet("QFrame#itemCard{background:#F3F8FA;border:1px solid #DCEAF0;border-radius:10px}")
+            card.setStyleSheet(f"QFrame#itemCard{{background:{t['card']};border:1px solid {t['card_border']};border-radius:10px}}")
             row = QHBoxLayout(card)
             row.setContentsMargins(12, 9, 10, 9)
             info = QVBoxLayout()
             info.setSpacing(2)
-            info.addWidget(txt(dname + ("（本机）" if is_cur else ""), 14, accent if is_cur else ink, True))
-            info.addWidget(txt(f"最近活跃：{seen_str}", 12, muted))
+            info.addWidget(txt(dname + ("（本机）" if is_cur else ""), 14, t["accent"] if is_cur else t["ink"], True))
+            info.addWidget(txt(seen_str, 12, t["muted"]))
             row.addLayout(info, 1)
             if not is_cur:
                 rm = action("移除", lambda _, tid=did, nm=dname: self._revoke(tid, nm))
                 rm.setStyleSheet(
-                    "QPushButton{padding:5px 12px;border:0;border-radius:7px;background:#FDEBE6;color:#AF5143}"
-                    "QPushButton:hover{background:#F8D5CC}"
+                    f"QPushButton{{padding:5px 12px;border:0;border-radius:7px;background:{t['danger_bg']};color:{t['hot']}}}"
+                    f"QPushButton:hover{{background:{t['danger_bg_hover']}}}"
                 )
                 row.addWidget(rm)
             self.list_box.addWidget(card)
-        self.status.setText(f"共 {len(devices)} 台已配对设备")
+        self.status.setText(f"{len(devices)} 台设备")
 
     def _revoke(self, device_id: str, device_name: str) -> None:
         try:
@@ -590,9 +594,10 @@ class ImportTextDialog(Sheet):
 
     def __init__(self, win: "BayV2", raw_text: str):
         super().__init__(win)
+        t = THEME
         self.win = win
-        self.setFixedWidth(448)
-        self.setWindowTitle("剪贴板智能提取")
+        self.setFixedWidth(440)
+        self.setWindowTitle("提取待办")
 
         title_s, body_s, due_val, hint_s = parse_shared_text(raw_text)
         self.due_val = due_val
@@ -602,42 +607,43 @@ class ImportTextDialog(Sheet):
         col.setSpacing(10)
 
         head = QHBoxLayout()
-        head.addWidget(txt("剪贴板智能提取待办", 17, ink, True))
+        head.addWidget(txt("提取待办", 17, t["ink"], True))
         head.addStretch()
         xbtn = tool(self, 0, 0, "close", "关闭", self.reject)
         xbtn.setFixedSize(28, 28)
         head.addWidget(xbtn)
         col.addLayout(head)
 
-        col.addWidget(txt("提取标题", 12, muted, True))
+        col.addWidget(txt("标题", 12, t["muted"], True))
         self.title_edit = QLineEdit(title_s)
-        self.title_edit.setPlaceholderText("输入待办标题")
+        self.title_edit.setPlaceholderText("标题")
         col.addWidget(self.title_edit)
 
         date_row = QHBoxLayout()
         date_row.setSpacing(8)
         self.date_btn = action("", self._pick_due)
-        self.clear_date_btn = action("清除日期", self._clear_due)
+        self.clear_date_btn = action("清除", self._clear_due)
         date_row.addWidget(self.date_btn, 1)
         date_row.addWidget(self.clear_date_btn)
         col.addLayout(date_row)
 
-        col.addWidget(txt("正文（保留通知原文）", 12, muted, True))
+        col.addWidget(txt("正文", 12, t["muted"], True))
         self.body_edit = QPlainTextEdit(body_s)
         self.body_edit.setFixedHeight(130)
         self.body_edit.setFont(font(13))
         self.body_edit.setStyleSheet(
-            "QPlainTextEdit{padding:8px;border:1px solid #D0DFE7;border-radius:8px;background:white;color:#18354C}"
+            f"QPlainTextEdit{{padding:8px;border:1px solid {t['input_border']};border-radius:8px;background:{t['surface']};color:{t['ink']}}}"
         )
         col.addWidget(self.body_edit)
 
-        self.hint_lbl = txt(hint_s or "可直接修改标题、时间或正文后创建", 12, muted)
+        self.hint_lbl = txt(hint_s, 12, t["muted"])
+        self.hint_lbl.setVisible(bool(hint_s))
         col.addWidget(self.hint_lbl)
 
         btns = QHBoxLayout()
         btns.addStretch()
         cancel = action("取消", self.reject)
-        ok = action("创建待办", self._submit)
+        ok = action("保存", self._submit)
         ok.setObjectName("primary")
         ok.setDefault(True)
         btns.addWidget(cancel)
@@ -682,13 +688,14 @@ class ImportTextDialog(Sheet):
     def _submit(self) -> None:
         title = self.title_edit.text().strip()
         if not title:
-            self.hint_lbl.setText("请填写待办标题")
+            self.hint_lbl.setText("请填写标题")
+            self.hint_lbl.show()
             self.title_edit.setFocus()
             return
         self.win.db.create(title, due=self.due_val, body=self.body_edit.toPlainText().strip())
         self.win.draw()
         self.win.engine.sync_async()
-        self.win.feedback("已从剪贴板创建待办")
+        self.win.feedback("已创建待办")
         self.accept()
 
 
@@ -697,16 +704,17 @@ class DataToolsDialog(Sheet):
 
     def __init__(self, win: "BayV2"):
         super().__init__(win)
+        t = THEME
         self.win = win
-        self.setFixedWidth(468)
-        self.setWindowTitle("数据备份与回收站")
+        self.setFixedWidth(448)
+        self.setWindowTitle("备份与回收站")
 
         col = QVBoxLayout(self)
         col.setContentsMargins(22, 18, 22, 18)
         col.setSpacing(12)
 
         head = QHBoxLayout()
-        head.addWidget(txt("数据备份与回收站", 18, ink, True))
+        head.addWidget(txt("备份与回收站", 18, t["ink"], True))
         head.addStretch()
         xbtn = tool(self, 0, 0, "close", "关闭", self.accept)
         xbtn.setFixedSize(28, 28)
@@ -719,8 +727,8 @@ class DataToolsDialog(Sheet):
         self.tabs.setCursor(Qt.PointingHandCursor)
         self.tabs.setFont(font(14))
         self.tabs.setStyleSheet(
-            "QTabBar::tab{padding:8px 16px;margin-right:4px;color:#4B6B7D;background:#EAF2F5;border-radius:8px}"
-            "QTabBar::tab:selected{background:#146C80;color:white;font-weight:bold}"
+            f"QTabBar::tab{{padding:8px 16px;margin-right:4px;color:{t['tab_fg']};background:{t['tab_bg']};border-radius:8px}}"
+            f"QTabBar::tab:selected{{background:{t['accent']};color:white;font-weight:bold}}"
         )
         self.tabs.addTab("回收站")
         self.tabs.addTab("导出与恢复")
@@ -735,7 +743,6 @@ class DataToolsDialog(Sheet):
         l0 = QVBoxLayout(p0)
         l0.setContentsMargins(0, 4, 0, 0)
         l0.setSpacing(8)
-        l0.addWidget(txt("删除的任务会保留在此处，一键恢复后会同步回手机与电脑。", 12, muted))
         self.trash_scroll = QScrollArea()
         self.trash_scroll.setWidgetResizable(True)
         self.trash_scroll.setFixedHeight(250)
@@ -747,55 +754,54 @@ class DataToolsDialog(Sheet):
         # Page 1: Export / Import
         p1 = QWidget()
         l1 = QVBoxLayout(p1)
-        l1.setContentsMargins(0, 6, 0, 0)
+        l1.setContentsMargins(0, 8, 0, 0)
         l1.setSpacing(10)
-        tip = txt("你的所有任务都保存在本机 SQLite，可随时无损导出为 JSON 或通用日历 (.ics)，数据永远由你掌控。", 13, muted)
-        tip.setWordWrap(True)
-        l1.addWidget(tip)
 
-        btn_json = action("导出 JSON 完整备份", self._export_json)
+        btn_json = action("导出 JSON", self._export_json)
         btn_json.setObjectName("primary")
-        btn_ics = action("导出通用日历 (.ics / VTODO)", self._export_ics)
-        btn_imp = action("从 JSON 备份导入 / 恢复", self._import_json)
+        btn_ics = action("导出日历 (.ics)", self._export_ics)
+        btn_imp = action("导入 JSON", self._import_json)
         for b in (btn_json, btn_ics, btn_imp):
-            b.setFixedHeight(38)
+            b.setFixedHeight(40)
             l1.addWidget(b)
         l1.addStretch()
         self.stack.addWidget(p1)
 
-        self.status = txt("", 12, accent)
+        self.status = txt("", 12, t["accent"])
         self.status.setWordWrap(True)
         col.addWidget(self.status)
 
         self._render_trash()
 
     def _render_trash(self) -> None:
+        t = THEME
         items = self.win.db.list_deleted()
         host = QWidget()
-        host.setStyleSheet("background:transparent")
+        host.setObjectName("trashHost")
+        host.setStyleSheet("QWidget#trashHost{background:transparent}")
         box = QVBoxLayout(host)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(6)
         if not items:
-            empty = txt("回收站是空的", 14, muted)
+            empty = txt("回收站是空的", 14, t["muted"])
             empty.setAlignment(Qt.AlignCenter)
             box.addStretch()
             box.addWidget(empty)
             box.addStretch()
         else:
-            for t in items:
+            for item_rec in items:
                 card = QFrame()
                 card.setObjectName("itemCard")
-                card.setStyleSheet("QFrame#itemCard{background:#F3F8FA;border:1px solid #DCEAF0;border-radius:10px}")
+                card.setStyleSheet(f"QFrame#itemCard{{background:{t['card']};border:1px solid {t['card_border']};border-radius:10px}}")
                 row = QHBoxLayout(card)
                 row.setContentsMargins(12, 8, 10, 8)
                 info = QVBoxLayout()
                 info.setSpacing(2)
-                info.addWidget(txt(t.title.replace("\n", " "), 14, ink, True))
-                ts = datetime.fromtimestamp((t.deleted_millis or 0) / 1000.0).strftime("%Y-%m-%d %H:%M")
-                info.addWidget(txt(f"删除于 {ts}", 11, muted))
+                info.addWidget(txt(item_rec.title.replace("\n", " "), 14, t["ink"], True))
+                ts = datetime.fromtimestamp((item_rec.deleted_millis or 0) / 1000.0).strftime("%Y-%m-%d %H:%M")
+                info.addWidget(txt(ts, 11, t["muted"]))
                 row.addLayout(info, 1)
-                rb = action("恢复", lambda _, tid=t.id: self._restore_item(tid))
+                rb = action("恢复", lambda _, tid=item_rec.id: self._restore_item(tid))
                 rb.setObjectName("primary")
                 row.addWidget(rb)
                 box.addWidget(card)
@@ -880,6 +886,7 @@ def line_height(win: "BayV2") -> int:
 class Row(QWidget):
     def __init__(self, task: TaskRecord, win: "BayV2"):
         super().__init__()
+        t = THEME
         self.setFixedHeight(line_height(win))
         self.task = task
         self.win = win
@@ -887,25 +894,31 @@ class Row(QWidget):
         box.setGeometry(5, (self.height() - 18) // 2, 18, 18)
         box.setCursor(Qt.PointingHandCursor)
         box.setStyleSheet(
-            "QToolButton{border:1.5px solid #8FAEBB;border-radius:9px;background:transparent}"
-            "QToolButton:hover{border-color:#167B87;background:#DAF0F1}"
+            f"QToolButton{{border:1.5px solid {t['circle_border']};border-radius:9px;background:transparent}}"
+            f"QToolButton:hover{{border-color:{t['accent']};background:{t['circle_hover_bg']}}}"
         )
         if task.is_done:
             box.setIcon(icon("tick", "white"))
             box.setIconSize(QSize(15, 15))
-            box.setStyleSheet("QToolButton{border:0;border-radius:9px;background:#72A9AD} QToolButton:hover{background:#317E89}")
+            box.setStyleSheet(
+                f"QToolButton{{border:0;border-radius:9px;background:{t['completed_check']}}}"
+                f"QToolButton:hover{{background:{t['completed_check_hover']}}}"
+            )
         elif task.priority:
-            hue = {1: "#D35545", 5: "#DB912E", 9: "#508ECB"}.get(task.priority, "#8FAEBB")
-            box.setStyleSheet(f"QToolButton{{border:2px solid {hue};border-radius:9px;background:#15{hue[1:]}}} QToolButton:hover{{background:#46{hue[1:]}}}")
+            hue = {1: "#D35545", 5: "#DB912E", 9: "#508ECB"}.get(task.priority, t["circle_border"])
+            box.setStyleSheet(
+                f"QToolButton{{border:2px solid {hue};border-radius:9px;background:#15{hue[1:]}}}"
+                f"QToolButton:hover{{background:#46{hue[1:]}}}"
+            )
         box.clicked.connect(lambda: win.complete_by_id(task.id))
 
         title = task.title.replace("\n", " ")
-        self.title = txt(title, win.rowfont)
+        self.title = txt(title, win.rowfont, t["ink"])
         self.title.setParent(self)
         self.full = title
         if task.pinned and not task.is_done:
             self.title.setFont(font(win.rowfont, True))
-            self.title.setStyleSheet("color:#126E78;background:transparent")
+            self.title.setStyleSheet(f"color:{t['pinned']};background:transparent")
 
         due = task.due_local_datetime()
         stamp = ""
@@ -913,7 +926,8 @@ class Row(QWidget):
             stamp = due.strftime("%m/%d" if due.year == date.today().year else "%Y/%m/%d")
             if task.due_type == "datetime":
                 stamp += due.strftime("  %H:%M")
-        self.when = txt(stamp, min(14, max(12, win.rowfont - 1)), hot if due and due < datetime.now() and not task.is_done else muted, True)
+        stamp_col = t["hot"] if due and due < datetime.now() and not task.is_done else t["muted"]
+        self.when = txt(stamp, min(14, max(12, win.rowfont - 1)), stamp_col, True)
         self.when.setParent(self)
         self.when.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         if task.is_done:
@@ -921,10 +935,41 @@ class Row(QWidget):
             f.setStrikeOut(True)
             self.title.setFont(f)
             for l in (self.title, self.when):
-                l.setStyleSheet("color:rgba(40,70,87,142);background:transparent")
+                l.setStyleSheet(f"color:{t['completed_text']};background:transparent")
+
         self.rep = QLabel(self)
-        if task.rrule:
-            self.rep.setPixmap(icon("loop", muted).pixmap(14, 14))
+        self.has_rep = bool(task.rrule)
+        if self.has_rep:
+            self.rep.setPixmap(icon("loop", t["completed_text"] if task.is_done else t["muted"]).pixmap(14, 14))
+            self.rep.setAlignment(Qt.AlignCenter)
+        else:
+            self.rep.hide()
+
+        self.indicator: QLabel | None = None
+        self.indicator_is_badge = False
+        chk_items = parse_checklist(task.body)
+        if chk_items:
+            done_n = sum(1 for _, chk, _ in chk_items if chk)
+            badge = QLabel(f"{done_n}/{len(chk_items)}", self)
+            badge.setFont(font(11, True))
+            badge.setAlignment(Qt.AlignCenter)
+            if task.is_done:
+                badge.setStyleSheet(
+                    f"background:{t['disabled_bg']};color:{t['completed_text']};border-radius:6px;padding:1px 5px"
+                )
+            else:
+                badge.setStyleSheet(
+                    f"background:{t['badge_bg']};color:{t['badge_fg']};border-radius:6px;padding:1px 5px"
+                )
+            self.indicator = badge
+            self.indicator_is_badge = True
+        elif task.body.strip():
+            note_lbl = QLabel(self)
+            note_col = t["completed_text"] if task.is_done else t["muted"]
+            note_lbl.setPixmap(icon("note", note_col).pixmap(12, 12))
+            note_lbl.setAlignment(Qt.AlignCenter)
+            self.indicator = note_lbl
+
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_Hover, True)
@@ -944,23 +989,59 @@ class Row(QWidget):
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self.win.open_details(self.task.id)
 
+    def contextMenuEvent(self, e):
+        m = make_menu(self)
+        m.addAction("取消置顶" if self.task.pinned else "置顶", lambda: self.win.toggle_pin(self.task.id))
+        m.addSeparator()
+        today = date.today()
+        next_mon = today + timedelta(days=7 - today.weekday())
+        m.addAction("改到今天", lambda: self.win.reschedule_task(self.task.id, today))
+        m.addAction("改到明天", lambda: self.win.reschedule_task(self.task.id, today + timedelta(days=1)))
+        m.addAction("改到下周一", lambda: self.win.reschedule_task(self.task.id, next_mon))
+        m.addSeparator()
+        m.addAction("复制标题", lambda: (QApplication.clipboard().setText(self.task.title), self.win.feedback("已复制标题")))
+        if self.task.body.strip():
+            m.addAction("复制正文", lambda: (QApplication.clipboard().setText(self.task.body), self.win.feedback("已复制正文")))
+        m.addSeparator()
+        m.addAction("删除", lambda: self.win.delete_task_quick(self.task.id))
+        m.exec(e.globalPos())
+
     def resizeEvent(self, e):
         w = self.width()
-        reserve = self.when.sizeHint().width() + 30 if self.when.text() else 0
-        self.when.setGeometry(w - reserve + 18, 0, max(0, reserve - 23), self.height())
-        self.rep.setGeometry(w - reserve, 0, 16, self.height())
-        self.title.setGeometry(36, 0, w - 42 - reserve, self.height())
-        self.title.setText(self.title.fontMetrics().elidedText(self.full, Qt.ElideRight, self.title.width()))
+        h = self.height()
+        right = w - 6
+        if self.when.text():
+            ww = self.when.sizeHint().width()
+            self.when.setGeometry(right - ww, 0, ww, h)
+            right -= ww + 6
+        else:
+            self.when.setGeometry(w, 0, 0, h)
+        if self.has_rep:
+            self.rep.setGeometry(right - 16, 0, 16, h)
+            right -= 21
+        if self.indicator is not None:
+            if self.indicator_is_badge:
+                iw = max(28, self.indicator.sizeHint().width())
+                ih = 18
+                self.indicator.setGeometry(right - iw, (h - ih) // 2, iw, ih)
+                right -= iw + 6
+            else:
+                self.indicator.setGeometry(right - 14, (h - 14) // 2, 14, 14)
+                right -= 19
+        title_w = max(40, right - 36)
+        self.title.setGeometry(36, 0, title_w, h)
+        self.title.setText(self.title.fontMetrics().elidedText(self.full, Qt.ElideRight, title_w))
 
     def paintEvent(self, e):
+        t = THEME
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         if self._hovered or self.underMouse():
-            p.setPen(stroke("#D2E6EC", 0.9))
-            p.setBrush(QColor("#EBF5F8"))
+            p.setPen(stroke(t["hover_border"], 0.9))
+            p.setBrush(QColor(t["hover_bg"]))
             p.drawRoundedRect(QRectF(0.5, 1.0, self.width() - 1.0, self.height() - 2.0), 9, 9)
         else:
-            p.setPen(stroke("#E9EFF1", 0.85))
+            p.setPen(stroke(t["divider"], 0.85))
             p.drawLine(36, self.height() - 1, self.width() - 5, self.height() - 1)
 
 
@@ -1062,7 +1143,8 @@ class BayV2(QWidget):
 
         # Inline search & quick-filter bar (hidden by default)
         self.search_panel = QWidget(self)
-        self.search_panel.setStyleSheet("background:transparent")
+        self.search_panel.setObjectName("searchPanel")
+        self.search_panel.setStyleSheet("QWidget#searchPanel{background:transparent}")
         sp_lay = QVBoxLayout(self.search_panel)
         sp_lay.setContentsMargins(0, 0, 0, 0)
         sp_lay.setSpacing(5)
@@ -1071,23 +1153,15 @@ class BayV2(QWidget):
         sr_row.setContentsMargins(0, 0, 0, 0)
         sr_row.setSpacing(6)
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("搜索标题或正文…")
+        self.search_input.setPlaceholderText("搜索…")
         self.search_input.setFont(font(13))
-        self.search_input.setStyleSheet(
-            "QLineEdit{padding:5px 10px;border:1px solid #C6DCE3;border-radius:9px;background:#F3F9FB;color:#18354C}"
-            "QLineEdit:focus{border-color:#146C80;background:white}"
-        )
         self.search_input.textChanged.connect(self._on_search_changed)
-        sr_close = QPushButton("×")
-        sr_close.setFixedSize(26, 26)
-        sr_close.setCursor(Qt.PointingHandCursor)
-        sr_close.setStyleSheet(
-            "QPushButton{padding:0;border:0;border-radius:8px;background:#E6F2F5;color:#365965}"
-            "QPushButton:hover{background:#D3E8EE}"
-        )
-        sr_close.clicked.connect(self.close_search)
+        self.sr_close = QPushButton("×")
+        self.sr_close.setFixedSize(26, 26)
+        self.sr_close.setCursor(Qt.PointingHandCursor)
+        self.sr_close.clicked.connect(self.close_search)
         sr_row.addWidget(self.search_input, 1)
-        sr_row.addWidget(sr_close)
+        sr_row.addWidget(self.sr_close)
         sp_lay.addLayout(sr_row)
 
         chip_row = QHBoxLayout()
@@ -1100,11 +1174,6 @@ class BayV2(QWidget):
             b.setChecked(key == "all")
             b.setCursor(Qt.PointingHandCursor)
             b.setFont(font(11))
-            b.setStyleSheet(
-                "QPushButton{padding:3px 9px;border:0;border-radius:7px;background:#EAF3F5;color:#365B6B}"
-                "QPushButton:hover{background:#D8ECF0}"
-                "QPushButton:checked{background:#146C80;color:white}"
-            )
             b.clicked.connect(lambda _, k=key: self._set_search_filter(k))
             self.filter_btns[key] = b
             chip_row.addWidget(b)
@@ -1116,15 +1185,9 @@ class BayV2(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
-        self.scroll.setStyleSheet(
-            "QScrollArea,QScrollArea>QWidget>QWidget{background:transparent;border:none}"
-            "QScrollBar:vertical{width:4px;background:transparent}"
-            "QScrollBar::handle:vertical{background:#C6D9DF;border-radius:2px;min-height:24px}"
-            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0px}"
-        )
 
         self.entry = QLineEdit(self)
-        self.entry.setStyleSheet("border:0;background:transparent;color:#18354C;")
+        self.entry.setPlaceholderText("添加待办…")
         self.entry.setFont(font(14))
         self.entry.returnPressed.connect(self.add_quick)
         self.entry.textChanged.connect(self.preview_date)
@@ -1134,12 +1197,10 @@ class BayV2(QWidget):
         self.date_hint.clicked.connect(self.timed)
         self.drop_date = QPushButton("×", self)
         self.drop_date.clicked.connect(self.ignore_date)
-        self.drop_date.setStyleSheet("padding:0;color:#365965;border:0;background:#E4F2F3;border-radius:8px")
 
         self.undo_button = QPushButton("已完成  ·  撤销", self)
         self.undo_button.setFont(font(12))
         self.undo_button.hide()
-        self.undo_button.setStyleSheet("QPushButton{background:#146C80;color:white;border:none;border-radius:10px} QPushButton:hover{background:#0F5666}")
         self.undo_button.clicked.connect(self.undo_complete)
         self.undo_timer = QTimer(self)
         self.undo_timer.setSingleShot(True)
@@ -1149,7 +1210,6 @@ class BayV2(QWidget):
         self.tip.setAlignment(Qt.AlignCenter)
         self.tip.setFont(font(12))
         self.tip.hide()
-        self.tip.setStyleSheet("background:#18354C;color:white;border-radius:9px")
         self.tip_timer = QTimer(self)
         self.tip_timer.setSingleShot(True)
         self.tip_timer.timeout.connect(self.tip.hide)
@@ -1214,14 +1274,63 @@ class BayV2(QWidget):
         self.err = is_err
         self.update()
 
+    def apply_theme_styles(self, mode: str | None = None) -> None:
+        resolved_mode = mode if mode in ("system", "light", "dark") else self.pref["theme"]
+        set_theme_mode(resolved_mode)
+        t = THEME
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(app_stylesheet())
+        restyle_tool(self.search_btn, "search")
+        restyle_tool(self.refresh, "sync")
+        restyle_tool(self.more, "more")
+        restyle_tool(self.exitbtn, "close")
+        restyle_tool(self.clock, "time")
+        restyle_tool(self.send, "send", True)
+        self.search_input.setStyleSheet(
+            f"QLineEdit{{padding:5px 10px;border:1px solid {t['border']};border-radius:9px;background:{t['search_bg']};color:{t['ink']}}}"
+            f"QLineEdit:focus{{border-color:{t['accent']};background:{t['surface']}}}"
+        )
+        self.sr_close.setStyleSheet(
+            f"QPushButton{{padding:0;border:0;border-radius:8px;background:{t['chip_bg']};color:{t['chip_fg']}}}"
+            f"QPushButton:hover{{background:{t['chip_hover']}}}"
+        )
+        for b in self.filter_btns.values():
+            b.setStyleSheet(
+                f"QPushButton{{padding:3px 9px;border:0;border-radius:7px;background:{t['chip_bg']};color:{t['chip_fg']}}}"
+                f"QPushButton:hover{{background:{t['chip_hover']}}}"
+                f"QPushButton:checked{{background:{t['accent']};color:white}}"
+            )
+        self.scroll.setStyleSheet(
+            "QScrollArea,QScrollArea>QWidget>QWidget{background:transparent;border:none}"
+            "QScrollBar:vertical{width:4px;background:transparent}"
+            f"QScrollBar::handle:vertical{{background:{t['scroll_handle']};border-radius:2px;min-height:24px}}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0px}"
+        )
+        self.entry.setStyleSheet(f"border:0;background:transparent;color:{t['ink']};")
+        self.drop_date.setStyleSheet(
+            f"padding:0;color:{t['chip_fg']};border:0;background:{t['date_hint_bg']};border-radius:8px"
+        )
+        self.undo_button.setStyleSheet(
+            f"QPushButton{{background:{t['accent']};color:white;border:none;border-radius:10px}}"
+            f"QPushButton:hover{{background:{t['accent_hover']}}}"
+        )
+        self.tip.setStyleSheet(
+            f"background:{t['toast_bg']};color:{t['toast_fg']};border-radius:9px"
+        )
+        if getattr(self, "tray_menu", None) is not None:
+            self.tray_menu.setStyleSheet(menu_stylesheet())
+        self.arrange()
+        self.draw()
+        self.update()
+
     def layout_for(self, d: dict) -> None:
         screen = self.screen() or QApplication.primaryScreen()
         max_h = screen.availableGeometry().height() - 12 if screen else 900
         self.resize(d["width"], min(d["height"], max_h))
         self.setWindowOpacity(d["opacity"] / 100.0)
-        self.arrange()
         self.rowfont = d["size"]
-        self.draw()
+        self.apply_theme_styles(d.get("theme", self.pref["theme"]))
 
     def clamp(self, pos: QPoint) -> None:
         screen = QApplication.screenAt(pos) or QApplication.primaryScreen()
@@ -1308,15 +1417,16 @@ class BayV2(QWidget):
             matched.sort(key=lambda x: (x.is_done, not x.pinned, x.due_local_datetime() or datetime.max))
 
             host = QWidget()
-            host.setStyleSheet("background:transparent")
+            host.setObjectName("listHost")
+            host.setStyleSheet("QWidget#listHost{background:transparent}")
             col = QVBoxLayout(host)
             col.setSpacing(0)
             col.setContentsMargins(0, 0, 0, 0)
             hdr = QHBoxLayout()
             hdr.setContentsMargins(5, 2, 5, 4)
-            hdr.addWidget(txt("搜索结果", 14, accent, True))
+            hdr.addWidget(txt("搜索结果", 14, THEME["accent"], True))
             hdr.addSpacing(8)
-            hdr.addWidget(txt(f"{len(matched)} 条", 12, muted))
+            hdr.addWidget(txt(f"{len(matched)} 条", 12, THEME["muted"]))
             hdr.addStretch()
             col.addLayout(hdr)
             if matched:
@@ -1327,7 +1437,7 @@ class BayV2(QWidget):
                         col.addWidget(Row(item, self))
             else:
                 col.addStretch()
-                empty = txt("未找到匹配的待办", 15, muted, True)
+                empty = txt("未找到匹配的待办", 15, THEME["muted"], True)
                 empty.setAlignment(Qt.AlignCenter)
                 col.addWidget(empty)
             col.addStretch()
@@ -1361,7 +1471,8 @@ class BayV2(QWidget):
         finished.sort(key=lambda x: x.completed_millis or 0, reverse=True)
 
         host = QWidget()
-        host.setStyleSheet("background:transparent")
+        host.setObjectName("listHost")
+        host.setStyleSheet("QWidget#listHost{background:transparent}")
         col = QVBoxLayout(host)
         col.setSpacing(0)
         col.setContentsMargins(0, 0, 0, 0)
@@ -1372,9 +1483,9 @@ class BayV2(QWidget):
                 col.addSpacing(7)
             line = QHBoxLayout()
             line.setContentsMargins(5, 2, 5, 2)
-            line.addWidget(txt(k, 14, accent, True))
+            line.addWidget(txt(k, 14, THEME["accent"], True))
             line.addSpacing(8)
-            line.addWidget(txt(str(len(items)), 12, muted))
+            line.addWidget(txt(str(len(items)), 12, THEME["muted"]))
             line.addStretch()
             col.addLayout(line)
             for item in items:
@@ -1385,7 +1496,10 @@ class BayV2(QWidget):
             toggle = action(("▾  收起已完成" if self.history_open else "▸  查看已完成") + f"   {len(finished)}", self._toggle_history)
             toggle.setObjectName("historyToggle")
             toggle.setFixedHeight(30)
-            toggle.setStyleSheet("QPushButton{border:none;background:transparent;text-align:left;color:#526F80;padding:2px 5px} QPushButton:hover{background:#E9F3F5;border-radius:7px}")
+            toggle.setStyleSheet(
+                f"QPushButton{{border:none;background:transparent;text-align:left;color:{THEME['hist_fg']};padding:2px 5px}}"
+                f"QPushButton:hover{{background:{THEME['hist_hover']};border-radius:7px}}"
+            )
             col.addWidget(toggle)
             if self.history_open:
                 if len(finished) > 40:
@@ -1396,7 +1510,7 @@ class BayV2(QWidget):
 
         if not shown:
             col.addStretch()
-            lbl = txt("已隐藏未定时间的任务" if tasks else "还没有待办", 16, ink, True)
+            lbl = txt("已隐藏无日期任务" if tasks else "还没有待办", 16, THEME["ink"], True)
             lbl.setAlignment(Qt.AlignCenter)
             col.addWidget(lbl)
         col.addStretch()
@@ -1454,8 +1568,9 @@ class BayV2(QWidget):
         col = QVBoxLayout(w)
         col.setContentsMargins(20, 15, 20, 16)
         col.setSpacing(9)
+        t = THEME
         head = QHBoxLayout()
-        head.addWidget(txt("安排时间", 16, ink, True))
+        head.addWidget(txt("安排时间", 16, t["ink"], True))
         head.addStretch()
         close_btn = action("×", w.reject)
         close_btn.setFixedSize(28, 28)
@@ -1466,7 +1581,7 @@ class BayV2(QWidget):
         title.setPlainText(self.entry.text())
         title.setFixedHeight(60)
         col.addWidget(title)
-        hint = txt("", 12, accent)
+        hint = txt("", 12, t["accent"])
         hint.setWordWrap(True)
         col.addWidget(hint)
 
@@ -1552,13 +1667,14 @@ class BayV2(QWidget):
         col.setContentsMargins(25, 19, 25, 16)
         col.setSpacing(0)
 
+        t = THEME
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
         dot = QLabel()
         dot.setFixedSize(9, 9)
-        dot.setStyleSheet("border-radius:4px;background:" + ("#80A0A9" if task.is_done else "#188A82"))
+        dot.setStyleSheet("border-radius:4px;background:" + (t["muted"] if task.is_done else t["status_ok"]))
         status_row.addWidget(dot)
-        status_row.addWidget(txt("已完成" if task.is_done else "待办", 14, accent, True))
+        status_row.addWidget(txt("已完成" if task.is_done else "待办", 14, t["accent"], True))
         status_row.addStretch()
         col.addLayout(status_row)
         col.addSpacing(9)
@@ -1566,11 +1682,14 @@ class BayV2(QWidget):
         meta = QHBoxLayout()
         meta.setSpacing(7)
         clk = QLabel()
-        clk.setPixmap(icon("time", muted).pixmap(16, 16))
+        clk.setPixmap(icon("time", t["muted"]).pixmap(16, 16))
         meta.addWidget(clk)
         schedule = QPushButton()
         schedule.setAutoDefault(False)
-        schedule.setStyleSheet("QPushButton{padding:1px 3px;color:#26566B;font-size:13px} QPushButton:hover{background:#CEE6ED}")
+        schedule.setStyleSheet(
+            f"QPushButton{{padding:1px 3px;color:{t['sched_fg']};font-size:13px}}"
+            f"QPushButton:hover{{background:{t['sched_hover']}}}"
+        )
         meta.addWidget(schedule)
         meta.addStretch()
         col.addLayout(meta)
@@ -1578,6 +1697,7 @@ class BayV2(QWidget):
 
         title = QPlainTextEdit(task.title)
         body = QPlainTextEdit(task.body)
+        body.setPlaceholderText("添加备注…")
         for field, sz, bld in [(title, 21, True), (body, 15, False)]:
             field.setTabChangesFocus(True)
             field.document().setDocumentMargin(0)
@@ -1604,12 +1724,12 @@ class BayV2(QWidget):
         pin_btn.setAutoDefault(False)
         rep_box = QComboBox()
         chip_css = (
-            "QComboBox,QPushButton{background:#EAF3F5;color:#245B6B;border:0;border-radius:8px;padding:3px 9px}"
+            f"QComboBox,QPushButton{{background:{t['chip_bg']};color:{t['chip_fg']};border:0;border-radius:8px;padding:3px 9px}}"
             "QComboBox::drop-down{border:none;width:0px}"
-            "QComboBox:hover,QPushButton:hover{background:#DCEEEF}"
-            "QPushButton:checked{background:#146C80;color:white}"
-            "QComboBox:disabled{color:#69818A}"
-            "QComboBox QAbstractItemView{color:#18354C;background:white;selection-background-color:#D6E8EC;selection-color:#18354C}"
+            f"QComboBox:hover,QPushButton:hover{{background:{t['chip_hover']}}}"
+            f"QPushButton:checked{{background:{t['accent']};color:white}}"
+            f"QComboBox:disabled{{color:{t['disabled_fg']}}}"
+            f"QComboBox QAbstractItemView{{color:{t['ink']};background:{t['surface']};selection-background-color:{t['menu_sel_bg']};selection-color:{t['accent']};outline:none}}"
         )
         for widget in (remind, rank, pin_btn, rep_box):
             widget.setFixedHeight(31)
@@ -1650,18 +1770,18 @@ class BayV2(QWidget):
         col.addSpacing(13)
         note = QHBoxLayout()
         note.setSpacing(10)
-        note.addWidget(txt("详细内容", 12, muted, True))
+        note.addWidget(txt("详细内容", 12, t["muted"], True))
         rule = QFrame()
         rule.setFixedHeight(1)
-        rule.setStyleSheet("background:#DFEBEF")
+        rule.setStyleSheet(f"background:{t['rule']}")
         note.addWidget(rule, 1)
         add_chk_btn = QPushButton("+ 清单项")
         add_chk_btn.setAutoDefault(False)
         add_chk_btn.setCursor(Qt.PointingHandCursor)
         add_chk_btn.setFont(font(11))
         add_chk_btn.setStyleSheet(
-            "QPushButton{padding:2px 8px;border:0;border-radius:7px;background:#E8F3F5;color:#146C80}"
-            "QPushButton:hover{background:#D5EBF0}"
+            f"QPushButton{{padding:2px 8px;border:0;border-radius:7px;background:{t['chip_bg']};color:{t['accent']}}}"
+            f"QPushButton:hover{{background:{t['chip_hover']}}}"
         )
         note.addWidget(add_chk_btn)
         col.addLayout(note)
@@ -1670,7 +1790,9 @@ class BayV2(QWidget):
         # Interactive checklist strip synced in real-time with plain-text body lines (- [ ] / ☐)
         checklist_frame = QFrame()
         checklist_frame.setObjectName("checklistCard")
-        checklist_frame.setStyleSheet("QFrame#checklistCard{background:#F2F8FA;border:1px solid #DCEAF0;border-radius:10px}")
+        checklist_frame.setStyleSheet(
+            f"QFrame#checklistCard{{background:{t['card']};border:1px solid {t['card_border']};border-radius:10px}}"
+        )
         checklist_outer = QVBoxLayout(checklist_frame)
         checklist_outer.setContentsMargins(10, 8, 10, 8)
         checklist_outer.setSpacing(4)
@@ -1698,7 +1820,7 @@ class BayV2(QWidget):
                 return
             done_n = sum(1 for _, chk, _ in items if chk)
             hdr = QHBoxLayout()
-            hdr.addWidget(txt(f"子项清单  {done_n}/{len(items)}", 12, accent, True))
+            hdr.addWidget(txt(f"子项清单  {done_n}/{len(items)}", 12, t["accent"], True))
             hdr.addStretch()
             checklist_outer.addLayout(hdr)
             for line_idx, checked, label_text in items:
@@ -1710,9 +1832,15 @@ class BayV2(QWidget):
                 if checked:
                     cb.setIcon(icon("tick", "white"))
                     cb.setIconSize(QSize(13, 13))
-                    cb.setStyleSheet("QToolButton{border:0;border-radius:5px;background:#146C80} QToolButton:hover{background:#0E5566}")
+                    cb.setStyleSheet(
+                        f"QToolButton{{border:0;border-radius:5px;background:{t['accent']}}}"
+                        f"QToolButton:hover{{background:{t['accent_hover']}}}"
+                    )
                 else:
-                    cb.setStyleSheet("QToolButton{border:1.5px solid #8FAEBB;border-radius:5px;background:white} QToolButton:hover{border-color:#146C80;background:#E5F4F6}")
+                    cb.setStyleSheet(
+                        f"QToolButton{{border:1.5px solid {t['circle_border']};border-radius:5px;background:{t['surface']}}}"
+                        f"QToolButton:hover{{border-color:{t['accent']};background:{t['circle_hover_bg']}}}"
+                    )
 
                 def on_toggle(_, li=line_idx):
                     nonlocal syncing_checklist
@@ -1724,7 +1852,7 @@ class BayV2(QWidget):
                     dirty()
 
                 cb.clicked.connect(on_toggle)
-                lbl = txt(label_text or "（空白项）", 13, muted if checked else ink)
+                lbl = txt(label_text or "（空白项）", 13, t["muted"] if checked else t["ink"])
                 if checked:
                     f = lbl.font()
                     f.setStrikeOut(True)
@@ -1767,11 +1895,14 @@ class BayV2(QWidget):
         body.textChanged.connect(toggle_copy)
         buttons.addWidget(clip)
         buttons.addStretch()
-        state = txt("", 12, muted)
+        state = txt("", 12, t["muted"])
         buttons.addWidget(state)
         remove = QPushButton("删除")
         remove.setAutoDefault(False)
-        remove.setStyleSheet("QPushButton{color:#AF5143;padding:6px 10px} QPushButton:hover{background:#FDEBE6}")
+        remove.setStyleSheet(
+            f"QPushButton{{color:{t['hot']};padding:6px 10px}}"
+            f"QPushButton:hover{{background:{t['danger_bg']}}}"
+        )
         for b in (remove, clip, pin_btn, schedule, rank, remind, rep_box):
             b.setCursor(Qt.PointingHandCursor)
         buttons.addWidget(remove)
@@ -1919,11 +2050,44 @@ class BayV2(QWidget):
         prev, _ = self.db.toggle_complete(task_id)
         if not prev.is_done:
             self.recent_undo = prev
+            self.undo_button.setText("已完成  ·  撤销")
             self.undo_button.show()
             self.undo_timer.start(6500)
         self._prune_popups()
         self.draw()
         self.engine.sync_async()
+
+    def toggle_pin(self, task_id: str) -> None:
+        task = self.db.get(task_id)
+        if not task:
+            return
+        self.db.update(task_id, pinned=not task.pinned)
+        self.draw()
+        self.engine.sync_async()
+
+    def reschedule_task(self, task_id: str, target_date: date) -> None:
+        task = self.db.get(task_id)
+        if not task:
+            return
+        if task.due_type == "datetime":
+            cur_dt = task.due_local_datetime()
+            new_due = datetime.combine(target_date, cur_dt.time() if cur_dt else time(9, 0))
+        else:
+            new_due = target_date
+        self.db.update(task_id, due=new_due)
+        self._prune_popups()
+        self.draw()
+        self.engine.sync_async()
+
+    def delete_task_quick(self, task_id: str) -> None:
+        prev = self.db.get(task_id)
+        if not prev:
+            return
+        self.db.soft_delete(task_id)
+        self._prune_popups()
+        self.draw()
+        self.engine.sync_async()
+        self.feedback("已移入回收站")
 
     def undo_complete(self) -> None:
         if not self.recent_undo:
@@ -1989,7 +2153,7 @@ class BayV2(QWidget):
             card.show()
 
     def menu(self) -> None:
-        m = QMenu(self)
+        m = make_menu(self)
         m.addAction("剪贴板智能提取 (Ctrl+Shift+V)", self.open_clipboard_import)
         m.addAction("搜索与筛选 (Ctrl+F)", self.toggle_search)
         m.addSeparator()
@@ -2057,8 +2221,9 @@ class BayV2(QWidget):
         QApplication.setQuitOnLastWindowClosed(False)
         self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.tray.setToolTip(f"日笺 · 海湾 v{APP_VERSION}")
-        tm = QMenu()
-        tm.setFont(font(14))
+        self.tray_menu = make_menu(None)
+        self.tray_menu.setFont(font(14))
+        tm = self.tray_menu
         tm.addAction("显示日笺 (Alt+Shift+D)", self.request_wake)
         tm.addAction("剪贴板智能提取", lambda: (self.restore_window(), self.open_clipboard_import()))
         tm.addAction("多端同步与扫码配对", self.open_sync_dialog)
@@ -2214,12 +2379,13 @@ class BayV2(QWidget):
         self.exitbtn.move(w - 46, 10)
         self.date_hint.setGeometry(18, h - 94, w - 69, 28)
         self.drop_date.setGeometry(w - 48, h - 94, 28, 28)
+        t = THEME
         if self.found:
             self.date_hint.setText("  " + self.found.label)
             self.date_hint.setStyleSheet(
-                "QPushButton{padding:0;text-align:left;border:none;border-radius:8px;background:#E4F2F3;color:"
-                + ("#A0472B" if self.found.manual else accent)
-                + "} QPushButton:hover{background:#CFE7EB;}"
+                f"QPushButton{{padding:0;text-align:left;border:none;border-radius:8px;background:{t['date_hint_bg']};color:"
+                + (t["manual_warn"] if self.found.manual else t["accent"])
+                + f"}} QPushButton:hover{{background:{t['date_hint_hover']};}}"
             )
         self.date_hint.setVisible(bool(self.found))
         self.drop_date.setVisible(bool(self.found))
@@ -2238,36 +2404,37 @@ class BayV2(QWidget):
             self.arrange()
 
     def paintEvent(self, e):
+        t = THEME
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 19, 19)
         p.setClipPath(path)
-        p.fillPath(path, QColor(bg))
+        p.fillPath(path, QColor(t["bg"]))
         p.save()
         p.scale(self.width() / 372, 1)
         scene(p)
         p.restore()
         d = date.today()
-        p.setPen(QColor(ink))
+        p.setPen(QColor(t["ink"]))
         p.setFont(font(16, True))
         p.drawText(21, 32, "日笺")
         p.setFont(font(26, True))
         p.drawText(20, 84, f"{d.month}月{d.day}日")
-        p.setPen(QColor("#3A6173"))
+        p.setPen(QColor(t["header_sub"]))
         p.setFont(font(13))
         p.drawText(22, 111, "星期" + "一二三四五六日"[d.weekday()] + f"    {self.visible_count} 项待办")
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(hot if self.err else "#1F897E"))
+        p.setBrush(QColor(t["hot"] if self.err else t["status_ok"]))
         p.drawEllipse(pt(68, 26), 3, 3)
-        p.setPen(QColor(hot if self.err else "#426477"))
+        p.setPen(QColor(t["hot"] if self.err else t["header_status"]))
         p.setFont(font(11))
         p.drawText(77, 31, QFontMetrics(font(11)).elidedText(self.msg, Qt.ElideRight, self.width() - 195))
-        p.setPen(stroke("#D5E5EB", 1))
-        p.setBrush(QColor("#EFF5F8"))
+        p.setPen(stroke(t["border"], 1))
+        p.setBrush(QColor(t["input_bg"]))
         p.drawRoundedRect(QRectF(17, self.height() - 60, self.width() - 34, 46), 14, 14)
         p.setBrush(Qt.NoBrush)
-        p.setPen(stroke("#90BCCFD8", 1))
+        p.setPen(stroke(t["window_border"], 1))
         p.drawPath(path)
 
 
@@ -2290,9 +2457,60 @@ def run_self_test(win: BayV2) -> None:
     toggled = toggle_checklist_line(t1.body, 0)
     assert parse_checklist(toggled)[0][1] is True
 
-    # 2. Shared text smart extract
+    # 2. Shared text smart extract (incl. salutation & structured notice)
     st, sb, sd, _ = parse_shared_text("【通知】明天下午3点开组会\n请大家带上本周进度与实验结果")
     assert "开组会" in st and "实验结果" in sb and isinstance(sd, datetime) and sd.hour == 15
+    st2, sb2, sd2, _ = parse_shared_text("各位同学：\n本周四下午3点在A302会议室开组会，请提前准备PPT")
+    assert "各位同学" not in st2 and "开组会" in st2 and isinstance(sd2, datetime) and sd2.hour == 15 and "各位同学" in sb2
+    st3, sb3, sd3, _ = parse_shared_text("【会议通知】\n主题：项目阶段复盘\n时间：2027年1月8日 14:30\n地点：A302")
+    assert st3 == "项目阶段复盘" and isinstance(sd3, datetime) and (sd3.year, sd3.month, sd3.day, sd3.hour, sd3.minute) == (2027, 1, 8, 14, 30) and "A302" in sb3
+
+    # 2b. Quick pin & reschedule preserving time-of-day
+    win.toggle_pin(t1.id)
+    assert win.db.get(t1.id).pinned is False
+    win.toggle_pin(t1.id)
+    assert win.db.get(t1.id).pinned is True
+    orig_dt = win.db.get(t1.id).due_local_datetime()
+    target_d = date.today() + timedelta(days=3)
+    win.reschedule_task(t1.id, target_d)
+    new_dt = win.db.get(t1.id).due_local_datetime()
+    assert new_dt.date() == target_d and (new_dt.hour, new_dt.minute) == (orig_dt.hour, orig_dt.minute)
+    win.db.update(t1.id, due=datetime.now() - timedelta(seconds=5))
+
+    # 2c. Theme switching (dark -> light)
+    win.layout_for({**win.pref, "theme": "dark"})
+    assert THEME["dark"] is True
+    win.layout_for({**win.pref, "theme": "light"})
+    assert THEME["dark"] is False
+
+    # 2d. Regression: rapid local edits + self-echo must NOT create fake conflict copies
+    t_echo = win.db.create("回显自测", body="- [ ] 子项1")
+    v1_snap = TaskRecord(**win.db.get(t_echo.id).__dict__)
+    assert v1_snap.version == 1 and v1_snap.base_version == 0
+    win.db.update(t_echo.id, body="")
+    after_v2 = win.db.get(t_echo.id)
+    assert after_v2.version == 2 and after_v2.base_version == 0 and after_v2.dirty is True
+    win.db.mark_synced(t_echo.id, 1)
+    after_ack = win.db.get(t_echo.id)
+    assert after_ack.version == 2 and after_ack.base_version == 1 and after_ack.dirty is True
+    assert win.db.apply_remote(v1_snap) is False
+    assert all("冲突副本" not in x.title for x in win.db.list_active())
+    assert win.db.get(t_echo.id).body == ""
+    other_remote = TaskRecord(
+        id=t_echo.id,
+        title="回显自测",
+        body="来自另一台设备的并发修改",
+        version=2,
+        base_version=2,
+        dirty=False,
+        updated_millis=after_ack.updated_millis + 1000,
+        device_id="other-dev-xyz",
+    )
+    assert win.db.apply_remote(other_remote) is True
+    copies = [x for x in win.db.list_active() if "冲突副本" in x.title]
+    assert len(copies) == 1
+    win.db.soft_delete(t_echo.id)
+    win.db.soft_delete(copies[0].id)
 
     # 3. Search & filter
     win.draw()
@@ -2304,10 +2522,11 @@ def run_self_test(win: BayV2) -> None:
     win.close_search()
 
     # 4. Soft-delete, trash restore, JSON & ICS export/import roundtrip
+    del_before = len(win.db.list_deleted())
     win.db.soft_delete(t2.id)
-    assert len(win.db.list_deleted()) == 1
+    assert len(win.db.list_deleted()) == del_before + 1
     win.db.restore(t2.id)
-    assert len(win.db.list_deleted()) == 0
+    assert len(win.db.list_deleted()) == del_before
     exported_json = win.db.export_json()
     exported_ics = win.db.export_ics()
     assert "BEGIN:VCALENDAR" in exported_ics and "自测纯日期任务" in exported_ics
@@ -2342,7 +2561,7 @@ def run_self_test(win: BayV2) -> None:
 
 
 def run_capture_demo(win: BayV2, out_dir: pathlib.Path) -> None:
-    """Render sanitized demo screenshots (100% synthetic tasks) for README & visual QA."""
+    """Render sanitized light + dark demo screenshots (100% synthetic tasks) for visual QA."""
     app = QApplication.instance()
     out_dir.mkdir(parents=True, exist_ok=True)
     win.pref["sound"] = False
@@ -2356,48 +2575,99 @@ def run_capture_demo(win: BayV2, out_dir: pathlib.Path) -> None:
         pinned=True,
         priority=1,
     )
-    win.db.create("提交开源版本发布说明", due=datetime.combine(today + timedelta(days=1), time(10, 0)), priority=5)
+    win.db.create(
+        "提交开源版本发布说明",
+        due=datetime.combine(today + timedelta(days=1), time(10, 0)),
+        body="同步检查更新日志与多平台校验摘要。",
+        priority=5,
+    )
     win.db.create("整理阅读笔记与代码清单", due=today + timedelta(days=3))
     win.db.create("购买书房台灯与电源插排")
     t_done = win.db.create("完成端到端加密协议单测", due=today)
     win.db.toggle_complete(t_done.id)
-    win.draw()
+
+    # Light mode shots
+    win.layout_for({**win.pref, "theme": "light"})
     win.show()
     app.processEvents()
-
-    # 1. Main Bay window with simulated hover highlight on first row
     rows = win.findChildren(Row)
     if rows:
         rows[0]._hovered = True
         rows[0].update()
         app.processEvents()
-    win.grab().save(str(out_dir / "windows-main.png"))
+    win.grab().save(str(out_dir / "windows-light-main.png"))
 
-    # 2. Upgraded Bay Settings Sheet (Tab 0 & Tab 2)
-    prefs_dlg = PrefsDialog(win, DEFAULTS, lambda _d: True)
-    prefs_dlg.adjustSize()
-    prefs_dlg.show()
+    m_light = make_menu(win)
+    for lbl in ("置顶", "改到今天", "改到明天", "改到下周一", "复制标题", "删除"):
+        if lbl in ("改到今天", "复制标题", "删除"):
+            m_light.addSeparator()
+        m_light.addAction(lbl)
+    m_light.move(win.x() + 140, win.y() + 210)
+    m_light.show()
     app.processEvents()
-    prefs_dlg.grab().save(str(out_dir / "windows-prefs.png"))
-    prefs_dlg.tabs.setCurrentIndex(2)
-    app.processEvents()
-    prefs_dlg.grab().save(str(out_dir / "windows-prefs-remind.png"))
-    prefs_dlg.close()
-    prefs_dlg.deleteLater()
+    m_light.grab().save(str(out_dir / "windows-light-menu.png"))
+    m_light.close()
+    m_light.deleteLater()
 
-    # 3. Bottom-right ReminderToast card
+    prefs_light = PrefsDialog(win, DEFAULTS, lambda _d: True)
+    prefs_light.adjustSize()
+    prefs_light.show()
+    app.processEvents()
+    prefs_light.grab().save(str(out_dir / "windows-light-prefs.png"))
+    prefs_light.close()
+    prefs_light.deleteLater()
+
+    # Dark mode shots
+    win.pref["theme"] = "dark"
+    win.layout_for({**win.pref, "theme": "dark"})
+    app.processEvents()
+    rows = win.findChildren(Row)
+    if rows:
+        rows[0]._hovered = True
+        rows[0].update()
+        app.processEvents()
+    win.grab().save(str(out_dir / "windows-dark-main.png"))
+
+    m_dark = make_menu(win)
+    for lbl in ("置顶", "改到今天", "改到明天", "改到下周一", "复制标题", "删除"):
+        if lbl in ("改到今天", "复制标题", "删除"):
+            m_dark.addSeparator()
+        m_dark.addAction(lbl)
+    m_dark.move(win.x() + 140, win.y() + 210)
+    m_dark.show()
+    app.processEvents()
+    m_dark.grab().save(str(out_dir / "windows-dark-menu.png"))
+    m_dark.close()
+    m_dark.deleteLater()
+
+    prefs_dark = PrefsDialog(win, DEFAULTS, lambda _d: True)
+    prefs_dark.adjustSize()
+    prefs_dark.show()
+    app.processEvents()
+    prefs_dark.grab().save(str(out_dir / "windows-dark-prefs.png"))
+    prefs_dark.close()
+    prefs_dark.deleteLater()
+
+    # Dark mode ReminderToast card
     t_due = win.db.create("晚间技术复盘会议", due=now - timedelta(seconds=5), pinned=False)
     win.alarm()
     app.processEvents()
     if win.popups:
         card = next(iter(win.popups.values()))
-        card.grab().save(str(out_dir / "windows-toast.png"))
+        card.grab().save(str(out_dir / "windows-dark-toast.png"))
         card.close()
     win.db.soft_delete(t_due.id)
 
-    # 4. Detail Paper with interactive checklist
+    # Dark mode Detail Paper with interactive checklist
     first_id = win.db.list_active()[0].id
-    QTimer.singleShot(250, lambda: (win.paper.grab().save(str(out_dir / "windows-detail-checklist.png")) if win.paper else None, win.paper.accept() if win.paper else None, win.exit_app()))
+    QTimer.singleShot(
+        250,
+        lambda: (
+            win.paper.grab().save(str(out_dir / "windows-dark-detail.png")) if win.paper else None,
+            win.paper.accept() if win.paper else None,
+            win.exit_app(),
+        ),
+    )
     win.open_details(first_id)
 
 
@@ -2410,25 +2680,8 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setFont(font(14))
-    app.setStyleSheet(
-        """
-        QToolTip {background:#F5FBFC;color:#16384B;border:1px solid #C6DFE5;padding:4px 7px;border-radius:6px}
-        QDialog,QMessageBox,QMenu {background:#FBFDFE;color:#18354C;}
-        QLabel {background:transparent;color:#18354C}
-        QMenu {padding:5px;border:1px solid #D9E5EB;border-radius:10px}
-        QMenu::item {padding:8px 17px;border-radius:6px}
-        QMenu::item:selected {background:#DFEFF4;color:#146C80}
-        QLineEdit,QComboBox,QDateTimeEdit,QPushButton {padding:7px 12px;border:1px solid #D0DFE7;border-radius:8px;color:#18354C;background:white}
-        QPushButton:hover {background:#E8F3F7;border-color:#A8CAD6}
-        QPushButton:disabled {color:#8EA5B0;background:#F3F7F9;border-color:#E0EAEF}
-        QPushButton#primary {background:#146C80;color:white;border:0;padding:8px 16px}
-        QPushButton#primary:hover {background:#0E5566}
-        QPushButton#danger {background:#B54D37;color:white;border:0;padding:8px 16px}
-        QPushButton#danger:hover {background:#943C2A}
-        QLineEdit:focus,QDateTimeEdit:focus,QComboBox:focus {border-color:#398898}
-        QComboBox QAbstractItemView {background:#FBFDFE;color:#18354C;border:1px solid #C6DCE3;selection-background-color:#D8EEF2;selection-color:#146C80;outline:none;padding:3px}
-        """
-    )
+    set_theme_mode("system")
+    app.setStyleSheet(app_stylesheet())
 
     tmp_dir = tempfile.TemporaryDirectory(prefix="daylist_v2_demo_") if demo else None
     base = pathlib.Path(tmp_dir.name) if tmp_dir else pathlib.Path(os.environ.get("LOCALAPPDATA", ".")) / "DayListV2"

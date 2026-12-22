@@ -4,9 +4,9 @@
 
 ## 界面预览
 
-| 桌面浮窗主界面 | 详情页与可点击子项清单 | 设置卡片与右下角提醒 |
-| :---: | :---: | :---: |
-| ![Windows 主界面](docs/images/windows-main.png) | ![详情与清单](docs/images/windows-detail-checklist.png) | ![设置界面](docs/images/windows-prefs.png)<br><br>![右下角提醒卡片](docs/images/windows-toast.png) |
+| 浅色海湾主界面 | 深海夜色模式 | 详情与清单 | 设置与提醒 |
+| :---: | :---: | :---: | :---: |
+| ![Windows 浅色主界面](docs/images/windows-main.png) | ![Windows 深海夜色](docs/images/windows-dark-main.png) | ![详情与清单](docs/images/windows-detail-checklist.png) | ![设置界面](docs/images/windows-prefs.png)<br><br>![右下角提醒卡片](docs/images/windows-toast.png) |
 
 ## 核心特性
 
@@ -18,7 +18,9 @@
 - **高效的日常待办手感**：
   - 「本周（周一至周日）」与「未完成」极简分组、置顶优先、已完成折叠，支持双端**实时搜索与多维筛选**（`Ctrl+F`）；
   - 离线中文自然语言日期时间识别（「明天下午3点开组会」「19:00—19:30」「2027年1月6日」）；
-  - **通知/剪贴板智能提取**：Android 支持微信/浏览器「分享到日笺」，Windows 支持 `Ctrl+Shift+V` 提取剪贴板与全局热键 `Alt+Shift+D` 呼出，自动抽取标题与日期时间并保留完整原文；
+  - **「深海夜色」深色模式**：双端与 Android 桌面小组件均支持跟随系统 / 浅色海湾 / 深海夜色切换，搭配月夜海湾插画与极简无冗余文案界面；
+  - **多通道通知/剪贴板捕获**：Android 支持竖屏扫码配对、系统分享、划词「**存为日笺**」、切回 App 剪贴板提示条、控制中心「**剪贴板存日笺**」磁贴、桌面长按快捷方式及分屏拖入；Windows 支持 `Ctrl+Shift+V` 提取剪贴板与全局热键 `Alt+Shift+D` 呼出，自动跳过称呼行、抽取主题与日期时间并保留完整原文；
+  - **快捷操作与行内微标**：任务行右侧展示清单进度胶囊（如 `2/4`）或细线备注图标；Windows 右键菜单支持置顶/改期/复制/删除，Android 支持右滑置顶、左滑删除（含撤销）；
   - **正文交互清单（Checklist）**：自动将正文中的 `- [ ]` / `☐` 行渲染为可点击复选框，底层仍保持纯文本；
   - Windows 端右下角不抢焦点海湾通知卡片（另一端完成后自动消重）；Android 端自由缩放桌面小组件与精准锁屏闹钟。
 
@@ -54,7 +56,7 @@ docker compose up -d
 也可直接运行静态单文件二进制：
 
 ```bash
-DAYLIST_ADDR=":8444" DAYLIST_DB="./data/daylist-sync.db" ./daylist-sync-2.1.0
+DAYLIST_ADDR=":8444" DAYLIST_DB="./data/daylist-sync.db" ./daylist-sync-2.2.0
 ```
 
 ### Linux 并行部署注意事项

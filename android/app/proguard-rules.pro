@@ -9,6 +9,7 @@
 # Manifest components, Glance widgets, alarms, and background workers
 -keep class com.daylist.bay.DayListApp { *; }
 -keep class com.daylist.bay.MainActivity { *; }
+-keep class com.daylist.bay.ClipboardTileService { *; }
 -keep class com.daylist.bay.widget.** { *; }
 -keep class com.daylist.bay.reminder.** { *; }
 -keep class com.daylist.bay.sync.** { *; }
@@ -16,6 +17,7 @@
 -keep class * extends androidx.work.CoroutineWorker { *; }
 
 # ZXing QR scanner (JourneyApps embedded)
+-keep class com.daylist.bay.PortraitCaptureActivity { *; }
 -keep class com.journeyapps.barcodescanner.** { *; }
 -keep class com.google.zxing.** { *; }
 

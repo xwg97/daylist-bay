@@ -380,7 +380,21 @@ object ChineseDateRecognizer {
         }
     }
 
-    private val sharePrefixRegex = Regex("""^(?:【[^】]{1,12}】|\[[^\]]{1,12}]|(?:通知|提醒|公告|转发|待办)\s*[：:])\s*""")
+    private val sharePrefixRegex = Regex("""^(?:【[^】]{1,12}】|\[[^\]]{1,12}]|(?:通知|提醒|公告|转发|待办)\s*[：:]|@所有人\s*)\s*""")
+    private val titleLabelRegex = Regex("""^(?:主题|标题|事项|会议|议题|活动)\s*[：:]\s*(.+)$""")
+    private val dateLabelRegex = Regex("""^(?:时间|会议时间|开始时间|截止(?:时间)?|日期)\s*[：:]""")
+    private val salutationRegex = Regex(
+        """^(?:@所有人|各位[\u4e00-\u9fa5]{0,4}|大家好|同学们|老师们|同事们|请查收|转发|通知|公告|紧急通知|会议通知|活动通知|温馨提示)[：:，,！!。\s]*$"""
+    )
+
+    private fun stripPrefixes(line: String): String {
+        var cur = line.trim()
+        while (true) {
+            val nxt = sharePrefixRegex.replace(cur, "").trim()
+            if (nxt == cur) return cur
+            cur = nxt
+        }
+    }
 
     fun parseSharedText(raw: String, now: LocalDateTime = LocalDateTime.now()): SharedTextDraft {
         val text = raw.replace("\r\n", "\n").replace("\r", "\n").trim()
@@ -389,6 +403,17 @@ object ChineseDateRecognizer {
         val firstLine = lines.firstOrNull() ?: text
 
         var match = recognize(text, now = now, keepTitle = false)
+        if (match == null || match.manual) {
+            for (ln in lines) {
+                if (dateLabelRegex.containsMatchIn(ln)) {
+                    val cand = recognize(ln, now = now, keepTitle = false)
+                    if (cand != null && !cand.manual) {
+                        match = cand
+                        break
+                    }
+                }
+            }
+        }
         if (match == null || match.manual) {
             for (ln in lines) {
                 val cand = recognize(ln, now = now, keepTitle = false)
@@ -400,7 +425,28 @@ object ChineseDateRecognizer {
         }
         val cleanMatch = match?.takeIf { !it.manual }
 
-        val baseTitle = sharePrefixRegex.replace(firstLine, "").trim().ifEmpty { firstLine }
+        var baseTitle = ""
+        for (ln in lines) {
+            val cleanedLn = stripPrefixes(ln)
+            val tm = titleLabelRegex.matchEntire(cleanedLn)
+            val extracted = tm?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (extracted.length >= 2) {
+                baseTitle = extracted
+                break
+            }
+        }
+        if (baseTitle.isEmpty()) {
+            for (ln in lines) {
+                val cleanedLn = stripPrefixes(ln)
+                if (cleanedLn.isEmpty() || salutationRegex.matches(cleanedLn)) continue
+                baseTitle = cleanedLn
+                break
+            }
+        }
+        if (baseTitle.isEmpty()) {
+            baseTitle = stripPrefixes(firstLine).ifEmpty { firstLine }
+        }
+
         val lineRec = recognize(baseTitle, now = now, keepTitle = false)
         var title = if (lineRec != null && !lineRec.manual && lineRec.title.length >= 2) {
             lineRec.title

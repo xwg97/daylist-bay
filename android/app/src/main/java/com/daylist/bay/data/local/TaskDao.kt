@@ -35,6 +35,9 @@ interface TaskDao {
     @Query("UPDATE tasks SET version = :serverVersion, baseVersion = :serverVersion, dirty = 0 WHERE uid = :uid AND version <= :serverVersion")
     suspend fun markSynced(uid: String, serverVersion: Long)
 
+    @Query("UPDATE tasks SET baseVersion = :serverVersion WHERE uid = :uid AND version > :serverVersion AND baseVersion < :serverVersion")
+    suspend fun advanceBaseVersion(uid: String, serverVersion: Long)
+
     @Query("UPDATE tasks SET dirty = 1, baseVersion = 0")
     suspend fun markAllDirty()
 }

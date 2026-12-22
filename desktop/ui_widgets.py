@@ -1,7 +1,9 @@
-"""Reusable Bay UI primitives, custom Picker, Paper detail canvas, Prefs dialog, and ReminderToast."""
+"""Reusable Bay UI primitives, light/dark themes, Picker, Paper detail canvas, and Prefs dialog."""
 from __future__ import annotations
 
 import random
+import sys
+import winreg
 from datetime import date, datetime, time
 
 from PySide6.QtCore import QDate, QPoint, QPointF, QRectF, QSize, Qt, Signal
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSizeGrip,
     QSlider,
@@ -40,11 +43,240 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-ink = "#18354C"
-accent = "#146C80"
-muted = "#577080"
-bg = "#FBFDFE"
-hot = "#B54D37"
+PALETTES: dict[str, dict] = {
+    "light": {
+        "dark": False,
+        "bg": "#FBFDFE",
+        "surface": "#FFFFFF",
+        "card": "#F3F8FA",
+        "card_border": "#DCEAF0",
+        "ink": "#18354C",
+        "accent": "#146C80",
+        "accent_hover": "#0E5566",
+        "muted": "#577080",
+        "hot": "#B54D37",
+        "danger": "#BE453D",
+        "danger_hover": "#9D3831",
+        "danger_bg": "#FDEBE6",
+        "danger_bg_hover": "#F8D5CC",
+        "chip_bg": "#EAF3F5",
+        "chip_hover": "#D8EDF1",
+        "chip_fg": "#215B69",
+        "input_bg": "#EFF5F8",
+        "search_bg": "#F3F9FB",
+        "border": "#D5E5EB",
+        "input_border": "#D0DFE7",
+        "divider": "#E9EFF1",
+        "sep": "#E4EDF0",
+        "rule": "#DFEBEF",
+        "status_ok": "#1F897E",
+        "completed_check": "#72A9AD",
+        "completed_check_hover": "#317E89",
+        "completed_text": "rgba(40,70,87,142)",
+        "pinned": "#126E78",
+        "circle_border": "#8FAEBB",
+        "circle_hover_bg": "#DAF0F1",
+        "hover_bg": "#EBF5F8",
+        "hover_border": "#D2E6EC",
+        "date_hint_bg": "#E4F2F3",
+        "date_hint_hover": "#CFE7EB",
+        "today_fill": "#DEF0F2",
+        "day_hover_bg": "#D5EBEF",
+        "day_hover_fg": "#135C6D",
+        "out_month": "#879DA9",
+        "disabled_bg": "#EDF3F5",
+        "disabled_fg": "#69818A",
+        "time_active_bg": "#D9EEF1",
+        "time_active_fg": "#105F72",
+        "header_sub": "#3A6173",
+        "header_status": "#426477",
+        "sheet_border": "#BCD5DC",
+        "paper_border": "#C2DCE3",
+        "window_border": "#90BCCFD8",
+        "switch_off": "#BCCCD1",
+        "scroll_handle": "#C6D9DF",
+        "slider_groove": "#D6E5EB",
+        "slider_sub": "#42949D",
+        "manual_warn": "#A0472B",
+        "badge_bg": "#E4F2F4",
+        "badge_fg": "#1A6B7C",
+        "toast_bg": "#18354C",
+        "toast_fg": "#FFFFFF",
+        "tool_hover": "#3D92B02A",
+        "tab_fg": "#4B6B7D",
+        "tab_bg": "#EAF2F5",
+        "tab_hover": "#DCECEF",
+        "menu_sel_bg": "#DFEFF4",
+        "tooltip_bg": "#F5FBFC",
+        "tooltip_fg": "#16384B",
+        "tooltip_border": "#C6DFE5",
+        "paper_wash": "#EFF8FB",
+        "paper_top": "#E5F4F8",
+        "paper_div": "#DDE9ED",
+        "sched_fg": "#26566B",
+        "sched_hover": "#CEE6ED",
+        "copy_fg": "#497382",
+        "choice_arrow": "#346579",
+        "hist_fg": "#526F80",
+        "hist_hover": "#E9F3F5",
+        "overlay": "rgba(20,47,57,28)",
+    },
+    "dark": {
+        "dark": True,
+        "bg": "#0F1B24",
+        "surface": "#162530",
+        "card": "#152530",
+        "card_border": "#243B4B",
+        "ink": "#E5F1F6",
+        "accent": "#39A8B8",
+        "accent_hover": "#4BC0D0",
+        "muted": "#8AA5B5",
+        "hot": "#EE7A64",
+        "danger": "#D95A52",
+        "danger_hover": "#B8453E",
+        "danger_bg": "#3A2124",
+        "danger_bg_hover": "#4F292E",
+        "chip_bg": "#1A2E3B",
+        "chip_hover": "#233C4D",
+        "chip_fg": "#A6DBE6",
+        "input_bg": "#162632",
+        "search_bg": "#14232E",
+        "border": "#263E4E",
+        "input_border": "#2B4454",
+        "divider": "#1D313F",
+        "sep": "#1E3240",
+        "rule": "#213746",
+        "status_ok": "#3BC2B0",
+        "completed_check": "#387882",
+        "completed_check_hover": "#47939F",
+        "completed_text": "#7893A3",
+        "pinned": "#56C8D6",
+        "circle_border": "#537284",
+        "circle_hover_bg": "#1D3D4A",
+        "hover_bg": "#182C39",
+        "hover_border": "#2A485B",
+        "date_hint_bg": "#1A3440",
+        "date_hint_hover": "#234554",
+        "today_fill": "#1A3E4A",
+        "day_hover_bg": "#214654",
+        "day_hover_fg": "#8AE0EC",
+        "out_month": "#536D7C",
+        "disabled_bg": "#15242F",
+        "disabled_fg": "#5D7787",
+        "time_active_bg": "#1C404E",
+        "time_active_fg": "#7FD6E4",
+        "header_sub": "#A6C3D2",
+        "header_status": "#93B3C4",
+        "sheet_border": "#2A4454",
+        "paper_border": "#2C4758",
+        "window_border": "#883A5D70",
+        "switch_off": "#365060",
+        "scroll_handle": "#345263",
+        "slider_groove": "#243B4A",
+        "slider_sub": "#39A8B8",
+        "manual_warn": "#F08C6A",
+        "badge_bg": "#193340",
+        "badge_fg": "#75CBD8",
+        "toast_bg": "#213B4B",
+        "toast_fg": "#EFF7FA",
+        "tool_hover": "#384BC0D0",
+        "tab_fg": "#93B0C0",
+        "tab_bg": "#162834",
+        "tab_hover": "#1F3645",
+        "menu_sel_bg": "#1E3947",
+        "tooltip_bg": "#162733",
+        "tooltip_fg": "#E5F1F6",
+        "tooltip_border": "#2A4454",
+        "paper_wash": "#0F1B24",
+        "paper_top": "#132638",
+        "paper_div": "#1F3443",
+        "sched_fg": "#8FD3E0",
+        "sched_hover": "#1D3846",
+        "copy_fg": "#7EC6D4",
+        "choice_arrow": "#78A3B5",
+        "hist_fg": "#8AA5B5",
+        "hist_hover": "#1A2E3B",
+        "overlay": "rgba(5,12,18,120)",
+    },
+}
+
+THEME: dict = dict(PALETTES["light"])
+ink = THEME["ink"]
+accent = THEME["accent"]
+muted = THEME["muted"]
+bg = THEME["bg"]
+hot = THEME["hot"]
+
+
+def is_windows_dark() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except OSError:
+        return False
+
+
+def set_theme_mode(mode: str) -> str:
+    global ink, accent, muted, bg, hot
+    if mode == "dark":
+        resolved = "dark"
+    elif mode == "light":
+        resolved = "light"
+    else:
+        resolved = "dark" if is_windows_dark() else "light"
+    THEME.clear()
+    THEME.update(PALETTES[resolved])
+    ink = THEME["ink"]
+    accent = THEME["accent"]
+    muted = THEME["muted"]
+    bg = THEME["bg"]
+    hot = THEME["hot"]
+    return resolved
+
+
+def app_stylesheet() -> str:
+    t = THEME
+    return (
+        f"QToolTip {{background:{t['tooltip_bg']};color:{t['tooltip_fg']};border:1px solid {t['tooltip_border']};padding:4px 7px;border-radius:6px}}"
+        f"QDialog,QMessageBox,QMenu {{background:{t['bg']};color:{t['ink']};}}"
+        f"QLabel {{background:transparent;color:{t['ink']}}}"
+        f"QMenu {{padding:5px;border:1px solid {t['border']};border-radius:10px}}"
+        f"QMenu::item {{padding:8px 17px;border-radius:6px;color:{t['ink']}}}"
+        f"QMenu::item:selected {{background:{t['menu_sel_bg']};color:{t['accent']}}}"
+        f"QMenu::separator {{height:1px;background:{t['divider']};margin:4px 8px}}"
+        f"QLineEdit,QComboBox,QDateTimeEdit,QPushButton {{padding:7px 12px;border:1px solid {t['input_border']};border-radius:8px;color:{t['ink']};background:{t['surface']}}}"
+        f"QPushButton:hover {{background:{t['hover_bg']};border-color:{t['sheet_border']}}}"
+        f"QPushButton:disabled {{color:{t['disabled_fg']};background:{t['disabled_bg']};border-color:{t['divider']}}}"
+        f"QPushButton#primary {{background:{t['accent']};color:white;border:0;padding:8px 16px}}"
+        f"QPushButton#primary:hover {{background:{t['accent_hover']}}}"
+        f"QPushButton#danger {{background:{t['danger']};color:white;border:0;padding:8px 16px}}"
+        f"QPushButton#danger:hover {{background:{t['danger_hover']}}}"
+        f"QLineEdit:focus,QDateTimeEdit:focus,QComboBox:focus {{border-color:{t['accent']}}}"
+        f"QComboBox QAbstractItemView {{background:{t['surface']};color:{t['ink']};border:1px solid {t['sheet_border']};selection-background-color:{t['menu_sel_bg']};selection-color:{t['accent']};outline:none;padding:3px}}"
+    )
+
+
+def menu_stylesheet() -> str:
+    t = THEME
+    return (
+        f"QMenu{{background-color:{t['surface']};color:{t['ink']};border:1px solid {t['sheet_border']};border-radius:10px;padding:5px}}"
+        f"QMenu::item{{background:transparent;color:{t['ink']};padding:7px 16px;border-radius:6px}}"
+        f"QMenu::item:selected{{background-color:{t['menu_sel_bg']};color:{t['accent']}}}"
+        f"QMenu::separator{{height:1px;background:{t['divider']};margin:4px 8px}}"
+    )
+
+
+def make_menu(parent=None) -> QMenu:
+    m = QMenu(parent)
+    m.setWindowFlags(m.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    m.setAttribute(Qt.WA_TranslucentBackground, True)
+    m.setFont(font(13))
+    m.setStyleSheet(menu_stylesheet())
+    return m
 
 
 def font(sz: int, b: bool = False) -> QFont:
@@ -76,8 +308,9 @@ def grad(x: float, y: float, stops: list[tuple[float, str]]) -> QLinearGradient:
     return g
 
 
-def scene(p: QPainter) -> None:
-    p.fillRect(0, 0, 372, 157, grad(0, 157, [(0, "#C9E8F2"), (0.45, "#F0F7F5"), (0.68, "#FFEACA"), (1, bg)]))
+def scene_day(p: QPainter) -> None:
+    day_bg = PALETTES["light"]["bg"]
+    p.fillRect(0, 0, 372, 157, grad(0, 157, [(0, "#C9E8F2"), (0.45, "#F0F7F5"), (0.68, "#FFEACA"), (1, day_bg)]))
     p.setPen(Qt.NoPen)
     glow = QRadialGradient(264, 81, 58)
     glow.setColorAt(0, QColor("#FFF2C6"))
@@ -98,7 +331,7 @@ def scene(p: QPainter) -> None:
 
     ridge([(0, 104), (74, 101), (125, 94), (144, 97), (172, 85), (183, 87), (207, 76), (223, 83), (238, 83), (264, 96), (304, 84), (332, 70), (344, 73), (372, 55)], 109, "#B4D3D6")
     ridge([(0, 108), (111, 106), (159, 98), (177, 94), (199, 96), (212, 89), (224, 92), (259, 103), (286, 101), (311, 89), (330, 91), (372, 70)], 108, "#81B8C4")
-    p.fillRect(0, 104, 372, 53, grad(0, 157, [(0.66, "#7CBCCA"), (0.8, "#B4DADE"), (1, bg)]))
+    p.fillRect(0, 104, 372, 53, grad(0, 157, [(0.66, "#7CBCCA"), (0.8, "#B4DADE"), (1, day_bg)]))
     for _ in range(69):
         rx = rng.randrange(0, 370)
         ry = rng.randrange(105, 143)
@@ -125,10 +358,79 @@ def scene(p: QPainter) -> None:
         path.quadTo(gx - 2, gy - 2, gx, gy + 1)
         path.quadTo(gx + 2, gy - 3, gx + a, gy - a * 0.7)
         p.drawPath(path)
-    p.fillRect(0, 125, 372, 33, grad(0, 157, [(0.8, "#00FBFDFE"), (1, bg)]))
+    p.fillRect(0, 125, 372, 33, grad(0, 157, [(0.8, "#00FBFDFE"), (1, day_bg)]))
 
 
-def icon(name: str, col: str = ink) -> QIcon:
+def scene_night(p: QPainter) -> None:
+    night_bg = PALETTES["dark"]["bg"]
+    p.fillRect(0, 0, 372, 157, grad(0, 157, [(0, "#0A1622"), (0.45, "#132638"), (0.72, "#1B3548"), (1, night_bg)]))
+    rng = random.Random(71)
+    p.setPen(Qt.NoPen)
+    for _ in range(22):
+        sx = rng.randrange(140, 366)
+        sy = rng.randrange(8, 68)
+        sr = rng.uniform(0.6, 1.25)
+        alpha = rng.randrange(70, 191)
+        p.setBrush(QColor(225, 240, 250, alpha))
+        p.drawEllipse(pt(sx, sy), sr, sr)
+
+    glow = QRadialGradient(264, 81, 56)
+    glow.setColorAt(0, QColor("#55DDF0FA"))
+    glow.setColorAt(1, QColor(221, 240, 250, 0))
+    p.setBrush(glow)
+    p.drawEllipse(pt(264, 81), 56, 56)
+    p.setBrush(QColor("#EAF4FA"))
+    p.drawEllipse(pt(264, 81), 16.5, 16.5)
+
+    def ridge(nodes, y, color):
+        poly = [(nodes[0][0], y)]
+        for (x1, y1), (x2, y2) in zip(nodes, nodes[1:]):
+            for x in range(x1, x2, 2):
+                t = (x - x1) / (x2 - x1)
+                poly.append((x, y1 + (y2 - y1) * t + rng.uniform(-0.85, 0.85)))
+        shape(p, color, poly + [(nodes[-1][0], y)])
+
+    ridge([(0, 104), (74, 101), (125, 94), (144, 97), (172, 85), (183, 87), (207, 76), (223, 83), (238, 83), (264, 96), (304, 84), (332, 70), (344, 73), (372, 55)], 109, "#1E3A4A")
+    ridge([(0, 108), (111, 106), (159, 98), (177, 94), (199, 96), (212, 89), (224, 92), (259, 103), (286, 101), (311, 89), (330, 91), (372, 70)], 108, "#183040")
+    p.fillRect(0, 104, 372, 53, grad(0, 157, [(0.66, "#153042"), (0.8, "#122634"), (1, night_bg)]))
+    for _ in range(60):
+        rx = rng.randrange(0, 370)
+        ry = rng.randrange(105, 143)
+        p.setPen(stroke("#309CC8DA", rng.uniform(0.5, 1.25)))
+        p.drawLine(pt(rx, ry), pt(rx + rng.randrange(4, 24), ry))
+    for i in range(16):
+        ry = 105 + i * 1.9
+        rx = 264 + rng.uniform(-8, 8)
+        d = rng.uniform(2, 14)
+        p.setPen(stroke("#88CFE8F2", 1.35))
+        p.drawLine(pt(rx - d, ry), pt(rx + d, ry))
+    ridge([(289, 110), (310, 104), (321, 102), (337, 93), (352, 92), (372, 80)], 111, "#112534")
+    ridge([(312, 115), (326, 110), (341, 108), (361, 98), (372, 97)], 116, "#0B1A26")
+    p.fillRect(0, 0, 196, 156, grad(196, 0, [(0, "#0F1B24"), (0.52, "#DF0F1B24"), (1, "#000F1B24")]))
+    shape(p, "#B9D5E0", [(219, 91), (219, 119), (206, 119)])
+    shape(p, "#8FB6C6", [(221, 97), (221, 119), (231, 119)])
+    shape(p, "#091722", [(203, 121), (234, 121), (229, 125), (209, 125)])
+    p.setPen(stroke("#4D7A8E", 1))
+    p.drawLine(220, 91, 220, 120)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke("#5F879B", 1.3))
+    for gx, gy, a in [(187, 57, 6), (207, 47, 4), (218, 60, 3)]:
+        path = QPainterPath(pt(gx - a, gy - a * 0.4))
+        path.quadTo(gx - 2, gy - 2, gx, gy + 1)
+        path.quadTo(gx + 2, gy - 3, gx + a, gy - a * 0.7)
+        p.drawPath(path)
+    p.fillRect(0, 125, 372, 33, grad(0, 157, [(0.8, "#000F1B24"), (1, night_bg)]))
+
+
+def scene(p: QPainter) -> None:
+    if THEME["dark"]:
+        scene_night(p)
+    else:
+        scene_day(p)
+
+
+def icon(name: str, col: str | None = None) -> QIcon:
+    col = THEME["ink"] if col is None else col
     pix = QPixmap(48, 48)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
@@ -176,6 +478,10 @@ def icon(name: str, col: str = ink) -> QIcon:
         p.drawRoundedRect(QRectF(8.5, 2.5, 7, 4), 1.5, 1.5)
         line(8.5, 11, 15.5, 11)
         line(8.5, 15, 13.5, 15)
+    elif name == "note":
+        p.drawRoundedRect(QRectF(5, 3.5, 14, 17), 2.5, 2.5)
+        line(8.5, 9, 15.5, 9)
+        line(8.5, 13.5, 13.5, 13.5)
     p.end()
     return QIcon(pix)
 
@@ -188,7 +494,7 @@ def build_app_icon() -> QIcon:
     path = QPainterPath()
     path.addRoundedRect(QRectF(0, 0, 128, 128), 29, 29)
     p.setClipPath(path)
-    p.fillPath(path, QColor(accent))
+    p.fillPath(path, QColor(PALETTES["light"]["accent"]))
     p.setPen(Qt.NoPen)
     p.setBrush(QColor("#FFBD80"))
     p.drawEllipse(pt(88, 39), 18, 18)
@@ -213,7 +519,7 @@ def render_qr_pixmap(payload: str, size: int = 236) -> QPixmap:
     pix.fill(QColor("#FFFFFF"))
     p = QPainter(pix)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(ink))
+    p.setBrush(QColor(PALETTES["light"]["ink"]))
     for r, row in enumerate(matrix):
         for c, bit in enumerate(row):
             if bit:
@@ -222,30 +528,36 @@ def render_qr_pixmap(payload: str, size: int = 236) -> QPixmap:
     return pix.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
 
 
+def restyle_tool(w: QToolButton, name: str, solid: bool = False) -> None:
+    t = THEME
+    w.setIcon(icon(name, "white" if solid else t["ink"]))
+    w.setStyleSheet(
+        "QToolButton{border:none;border-radius:10px;background:"
+        + (t["accent"] if solid else "transparent")
+        + "} QToolButton:hover{background:"
+        + (t["accent_hover"] if solid else t["tool_hover"])
+        + "}"
+    )
+
+
 def tool(parent, x: int, y: int, name: str, tip: str, fn, solid: bool = False) -> QToolButton:
     w = QToolButton(parent)
-    w.setIcon(icon(name, "white" if solid else ink))
     w.setIconSize(QSize(18, 18))
     w.setGeometry(x, y, 30, 30)
     w.setToolTip(tip)
     w.setAccessibleName(tip)
     w.setCursor(Qt.PointingHandCursor)
-    w.setStyleSheet(
-        "QToolButton{border:none;border-radius:10px;background:"
-        + ("#146C80" if solid else "transparent")
-        + "} QToolButton:hover{background:"
-        + ("#10556A" if solid else "#3D92B02A")
-        + "}"
-    )
+    restyle_tool(w, name, solid)
     w.clicked.connect(fn)
     return w
 
 
-def txt(s: str, size: int = 14, c: str = ink, b: bool = False) -> QLabel:
+def txt(s: str, size: int = 14, c: str | None = None, b: bool = False) -> QLabel:
+    col = THEME["ink"] if c is None else c
     a = QLabel(s)
     a.setTextFormat(Qt.PlainText)
     a.setFont(font(size, b))
-    a.setStyleSheet(f"color:{c};background:transparent;")
+    a.setStyleSheet(f"color:{col};background:transparent;")
     return a
 
 
@@ -263,17 +575,18 @@ class Choice(QComboBox):
     def showPopup(self):
         if self.objectName() not in ("小时", "分钟"):
             return super().showPopup()
+        t = THEME
         host = self.window()
         layer = QWidget(host)
         layer.setGeometry(host.rect())
         layer.setObjectName("options")
-        layer.setStyleSheet("QWidget#options{background:rgba(20,47,57,28);border-radius:15px}")
+        layer.setStyleSheet(f"QWidget#options{{background:{t['overlay']};border-radius:15px}}")
         view = QListWidget(layer)
         view.setStyleSheet(
-            "QListWidget{border:1px solid #B9D4DE;background:#FBFDFE;color:#18354C;border-radius:10px;padding:4px;outline:0}"
+            f"QListWidget{{border:1px solid {t['sheet_border']};background:{t['bg']};color:{t['ink']};border-radius:10px;padding:4px;outline:0}}"
             "QListWidget::item{height:29px;border-radius:6px}"
-            "QListWidget::item:hover{background:#E3F1F4;color:#146C80}"
-            "QListWidget::item:selected{background:#146C80;color:white}"
+            f"QListWidget::item:hover{{background:{t['chip_hover']};color:{t['accent']}}}"
+            f"QListWidget::item:selected{{background:{t['accent']};color:white}}"
         )
         view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -324,7 +637,7 @@ class Choice(QComboBox):
         super().paintEvent(e)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(stroke("#346579", 1.5))
+        p.setPen(stroke(THEME["choice_arrow"], 1.5))
         x = self.width() - 13
         y = self.height() // 2
         p.drawLine(x - 3, y - 1, x, y + 2)
@@ -335,30 +648,34 @@ class Sheet(QDialog):
     def __init__(self, parent, popup: bool = False):
         super().__init__(parent, (Qt.Popup if popup else Qt.Dialog) | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.apply_sheet_style()
+
+    def apply_sheet_style(self) -> None:
+        t = THEME
         self.setStyleSheet(
-            """
-            QDialog{background:transparent}
-            QLabel{background:transparent;color:#18354C}
-            QPushButton{padding:5px 10px;border:none;border-radius:8px;background:#EAF3F5;color:#215B69}
-            QPushButton:hover,QPushButton:focus{background:#D8EDF1}
-            QPushButton:checked,QPushButton#primary{background:#146C80;color:white}
-            QPushButton#danger{background:#BE453D;color:white;padding:7px 19px}
-            QPushButton#danger:hover{background:#9D3831}
-            QLineEdit,QPlainTextEdit{border:1px solid #D8E7EB;background:white;color:#18354C;border-radius:10px;padding:6px;selection-background-color:#146C80;selection-color:white}
-            QComboBox{combobox-popup:0;color:#174959;background:#E9F3F6;border:0;border-radius:7px;padding:4px 6px}
-            QComboBox::drop-down{border:none;width:0}
-            QScrollBar:vertical{background:transparent;width:5px}
-            QScrollBar::handle:vertical{background:#BCD4D9;border-radius:2px;min-height:22px}
-            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}
-            QComboBox QAbstractItemView{color:#18354C;background:white;selection-background-color:#146C80;selection-color:white;outline:none}
-            """
+            f"QDialog{{background:transparent}}"
+            f"QLabel{{background:transparent;color:{t['ink']}}}"
+            f"QPushButton{{padding:5px 10px;border:none;border-radius:8px;background:{t['chip_bg']};color:{t['chip_fg']}}}"
+            f"QPushButton:hover,QPushButton:focus{{background:{t['chip_hover']}}}"
+            f"QPushButton:checked,QPushButton#primary{{background:{t['accent']};color:white}}"
+            f"QPushButton#primary:hover{{background:{t['accent_hover']}}}"
+            f"QPushButton#danger{{background:{t['danger']};color:white;padding:7px 19px}}"
+            f"QPushButton#danger:hover{{background:{t['danger_hover']}}}"
+            f"QLineEdit,QPlainTextEdit{{border:1px solid {t['input_border']};background:{t['surface']};color:{t['ink']};border-radius:10px;padding:6px;selection-background-color:{t['accent']};selection-color:white}}"
+            f"QComboBox{{combobox-popup:0;color:{t['chip_fg']};background:{t['chip_bg']};border:0;border-radius:7px;padding:4px 6px}}"
+            "QComboBox::drop-down{border:none;width:0}"
+            "QScrollBar:vertical{background:transparent;width:5px}"
+            f"QScrollBar::handle:vertical{{background:{t['scroll_handle']};border-radius:2px;min-height:22px}}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}"
+            f"QComboBox QAbstractItemView{{color:{t['ink']};background:{t['surface']};selection-background-color:{t['accent']};selection-color:white;outline:none}}"
         )
 
     def paintEvent(self, e):
+        t = THEME
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(stroke("#BCD5DC", 1))
-        p.setBrush(QColor("#FBFDFE"))
+        p.setPen(stroke(t["sheet_border"], 1))
+        p.setBrush(QColor(t["bg"]))
         p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 16, 16)
 
     def mousePressEvent(self, e):
@@ -373,6 +690,7 @@ class Picker(QWidget):
 
     def __init__(self, value, clear: bool = True, repeat: bool = False):
         super().__init__()
+        t = THEME
         self.setFixedWidth(304)
         self.cells: list[QPushButton] = []
         self.last = (9, 0)
@@ -381,7 +699,7 @@ class Picker(QWidget):
         box.setSpacing(8)
 
         head = QHBoxLayout()
-        self.month = txt("", 17, ink, True)
+        self.month = txt("", 17, t["ink"], True)
         head.addWidget(self.month)
         head.addStretch()
         for k in [-1, 1]:
@@ -396,7 +714,7 @@ class Picker(QWidget):
         grid.setHorizontalSpacing(0)
         grid.setVerticalSpacing(2)
         for i, ch in enumerate("一二三四五六日"):
-            a = txt(ch, 12, muted if i < 5 else accent)
+            a = txt(ch, 12, t["muted"] if i < 5 else t["accent"])
             a.setAlignment(Qt.AlignCenter)
             a.setFixedHeight(23)
             grid.addWidget(a, 0, i)
@@ -416,7 +734,7 @@ class Picker(QWidget):
 
         rule = QFrame()
         rule.setFixedHeight(1)
-        rule.setStyleSheet("background:#DFEBEF")
+        rule.setStyleSheet(f"background:{t['rule']}")
         box.addWidget(rule)
 
         row = QHBoxLayout()
@@ -439,7 +757,7 @@ class Picker(QWidget):
             obj.activated.connect(self.set_time)
             row.addWidget(obj)
             if obj is self.h:
-                row.addWidget(txt("∶", 15, ink, True))
+                row.addWidget(txt("∶", 15, t["ink"], True))
         box.addLayout(row)
 
         presets = QHBoxLayout()
@@ -462,6 +780,7 @@ class Picker(QWidget):
         self.mode()
 
     def mode(self):
+        t = THEME
         silent = self.silent.isChecked()
         self.silent.setText("仅日期  ✓" if silent else "仅日期")
         if silent:
@@ -476,9 +795,9 @@ class Picker(QWidget):
                 self.m.setCurrentIndex(self.last[1])
         for f in (self.h, self.m):
             f.setStyleSheet(
-                "QComboBox{color:#567584;background:#EDF3F5}"
+                f"QComboBox{{color:{t['disabled_fg']};background:{t['disabled_bg']}}}"
                 if silent
-                else "QComboBox{color:#105F72;background:#D9EEF1;font-weight:bold}"
+                else f"QComboBox{{color:{t['time_active_fg']};background:{t['time_active_bg']};font-weight:bold}}"
             )
 
     def page(self, n: int):
@@ -488,6 +807,7 @@ class Picker(QWidget):
             self.paint_days()
 
     def paint_days(self):
+        t = THEME
         p = self.page_date
         self.start = p.addDays(1 - p.dayOfWeek())
         self.month.setText(f"{p.year()}年 {p.month()}月")
@@ -497,12 +817,12 @@ class Picker(QWidget):
             b.setText(str(d.day()))
             active = d == self.selected
             today = d == QDate.currentDate()
-            color = "white" if active else "#879DA9" if d.month() != p.month() else accent if today else ink
-            fill = accent if active else "#DEF0F2" if today else "transparent"
+            color = "white" if active else t["out_month"] if d.month() != p.month() else t["accent"] if today else t["ink"]
+            fill = t["accent"] if active else t["today_fill"] if today else "transparent"
             b.setFont(font(13, active or today))
             b.setStyleSheet(
                 f"QPushButton{{padding:0;border:none;border-radius:12px;color:{color};background:{fill}}}"
-                "QPushButton:hover,QPushButton:focus{background:#D5EBEF;color:#135C6D}"
+                f"QPushButton:hover,QPushButton:focus{{background:{t['day_hover_bg']};color:{t['day_hover_fg']}}}"
             )
 
     def choose(self, d: QDate):
@@ -530,26 +850,18 @@ class Picker(QWidget):
 
 
 def confirm_remove(parent, title: str, repeating: bool) -> bool:
+    t = THEME
     dlg = Sheet(parent)
     dlg.setWindowTitle("删除事项")
-    dlg.setFixedWidth(352)
+    dlg.setFixedWidth(332)
     col = QVBoxLayout(dlg)
-    col.setContentsMargins(24, 22, 24, 20)
+    col.setContentsMargins(24, 20, 24, 18)
     col.setSpacing(12)
-    col.addWidget(txt("删除重复事项？" if repeating else "删除这条事项？", 18, ink, True))
-    a = txt("", 14, accent, True)
-    a.setText(a.fontMetrics().elidedText(title.replace("\n", " "), Qt.ElideRight, 298))
+    col.addWidget(txt("删除重复事项？" if repeating else "删除这条事项？", 17, t["ink"], True))
+    a = txt("", 14, t["accent"], True)
+    a.setText(a.fontMetrics().elidedText(title.replace("\n", " "), Qt.ElideRight, 280))
     col.addWidget(a)
-    msg = txt(
-        "删除后，所有同步设备都会移除这条事项、正文和后续重复安排。"
-        if repeating
-        else "这条事项和正文将从所有同步设备中删除。",
-        14,
-        "#425E71",
-    )
-    msg.setWordWrap(True)
-    col.addWidget(msg)
-    col.addSpacing(5)
+    col.addSpacing(4)
     row = QHBoxLayout()
     row.addStretch()
     cancel = action("取消", dlg.reject)
@@ -571,20 +883,25 @@ class Paper(QDialog):
     def __init__(self, parent):
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setStyleSheet(
-            "QDialog{background:transparent}"
-            "QPlainTextEdit{border:none;background:transparent;padding:0;color:#18354C;selection-background-color:#237886;selection-color:white}"
-            "QScrollBar:vertical{background:transparent;width:5px}"
-            "QScrollBar::handle:vertical{background:#BCD4D9;border-radius:2px;min-height:24px}"
-            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}"
-            "QPushButton{background:transparent;color:#526E7C;border:0;border-radius:9px;padding:7px 16px}"
-            "QPushButton:hover,QPushButton:focus{background:#E6F1F4}"
-            "QPushButton#primary{background:#146C80;color:white;padding:7px 23px}"
-            "QPushButton#copy{padding:6px 4px;color:#497382}"
-        )
         self.xbtn = tool(self, 0, 9, "close", "关闭", self.reject)
         self.grip = QSizeGrip(self)
         self.grip.setStyleSheet("background:transparent;width:14px;height:14px")
+        self.apply_paper_style()
+
+    def apply_paper_style(self) -> None:
+        t = THEME
+        self.setStyleSheet(
+            "QDialog{background:transparent}"
+            f"QPlainTextEdit{{border:none;background:transparent;padding:0;color:{t['ink']};selection-background-color:{t['accent']};selection-color:white}}"
+            "QScrollBar:vertical{background:transparent;width:5px}"
+            f"QScrollBar::handle:vertical{{background:{t['scroll_handle']};border-radius:2px;min-height:24px}}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}"
+            f"QPushButton{{background:transparent;color:{t['muted']};border:0;border-radius:9px;padding:7px 16px}}"
+            f"QPushButton:hover,QPushButton:focus{{background:{t['chip_bg']}}}"
+            f"QPushButton#primary{{background:{t['accent']};color:white;padding:7px 23px}}"
+            f"QPushButton#copy{{padding:6px 4px;color:{t['copy_fg']}}}"
+        )
+        restyle_tool(self.xbtn, "close")
 
     def resizeEvent(self, e):
         self.xbtn.move(self.width() - 42, 9)
@@ -595,14 +912,19 @@ class Paper(QDialog):
             self.windowHandle().startSystemMove()
 
     def paintEvent(self, e):
+        t = THEME
+        paper_bg = t["bg"]
+        wash = t["paper_wash"]
+        wash_clear = "#00" + wash[1:]
+        bg_clear = "#00" + paper_bg[1:]
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
         path = QPainterPath()
         path.addRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 18, 18)
         p.setClipPath(path)
-        p.fillPath(path, QColor(bg))
-        p.fillRect(0, 0, w, 101, grad(0, 101, [(0, "#E5F4F8"), (1, bg)]))
+        p.fillPath(path, QColor(paper_bg))
+        p.fillRect(0, 0, w, 101, grad(0, 101, [(0, t["paper_top"]), (1, paper_bg)]))
         p.save()
         p.translate(w - 256, 0)
         p.scale(0.69, 0.69)
@@ -610,14 +932,14 @@ class Paper(QDialog):
         p.restore()
         p.save()
         p.translate(w - 257, 0)
-        p.fillRect(0, 0, 126, 110, grad(126, 0, [(0, "#EFF8FB"), (1, "#00EFF8FB")]))
+        p.fillRect(0, 0, 126, 110, grad(126, 0, [(0, wash), (1, wash_clear)]))
         p.restore()
-        p.fillRect(0, 0, w, 109, grad(w, 0, [(0, "#EFF8FB"), (0.54, "#EFF8FB"), (0.77, "#00EFF8FB")]))
-        p.fillRect(0, 79, w, 31, grad(0, 110, [(0.72, "#00FBFDFE"), (1, bg)]))
-        p.setPen(stroke("#DDE9ED", 1))
+        p.fillRect(0, 0, w, 109, grad(w, 0, [(0, wash), (0.54, wash), (0.77, wash_clear)]))
+        p.fillRect(0, 79, w, 31, grad(0, 110, [(0.72, bg_clear), (1, paper_bg)]))
+        p.setPen(stroke(t["paper_div"], 1))
         p.drawLine(24, h - 67, w - 24, h - 67)
         p.setBrush(Qt.NoBrush)
-        p.setPen(stroke("#C2DCE3", 1))
+        p.setPen(stroke(t["paper_border"], 1))
         p.drawPath(path)
 
 
@@ -629,10 +951,11 @@ class Switch(QAbstractButton):
         self.setFixedSize(44, 26)
 
     def paintEvent(self, e):
+        t = THEME
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(stroke("#55AAC2", 1) if self.hasFocus() else Qt.NoPen)
-        p.setBrush(QColor(accent if self.isChecked() else "#BCCCD1"))
+        p.setPen(stroke(t["accent"], 1) if self.hasFocus() else Qt.NoPen)
+        p.setBrush(QColor(t["accent"] if self.isChecked() else t["switch_off"]))
         p.drawRoundedRect(2, 2, 40, 22, 11, 11)
         p.setPen(Qt.NoPen)
         p.setBrush(Qt.white)
@@ -641,23 +964,26 @@ class Switch(QAbstractButton):
 
 def style_combo(box: QComboBox) -> QComboBox:
     """Apply crisp Bay rounded styling to any QComboBox and its popup list."""
+    t = THEME
     box.setCursor(Qt.PointingHandCursor)
     box.setFont(font(14))
-    lv = QListView()
-    lv.setFont(font(14))
+    lv = box.view()
+    if not isinstance(lv, QListView):
+        lv = QListView()
+        lv.setFont(font(14))
+        box.setView(lv)
     lv.setStyleSheet(
-        "QListView{background:#FBFDFE;color:#18354C;border:1px solid #C6DCE3;border-radius:8px;padding:4px;outline:none}"
+        f"QListView{{background:{t['surface']};color:{t['ink']};border:1px solid {t['sheet_border']};border-radius:8px;padding:4px;outline:none}}"
         "QListView::item{height:30px;padding:0 10px;border-radius:6px}"
-        "QListView::item:hover{background:#E3F1F5;color:#146C80}"
-        "QListView::item:selected{background:#146C80;color:white}"
+        f"QListView::item:hover{{background:{t['chip_hover']};color:{t['accent']}}}"
+        f"QListView::item:selected{{background:{t['accent']};color:white}}"
     )
-    box.setView(lv)
     box.setStyleSheet(
-        "QComboBox{padding:6px 26px 6px 12px;border:1px solid #CFE0E8;border-radius:8px;background:white;color:#18354C}"
-        "QComboBox:hover{border-color:#7FB5C4;background:#F6FBFC}"
-        "QComboBox:focus{border-color:#146C80}"
+        f"QComboBox{{padding:6px 26px 6px 12px;border:1px solid {t['input_border']};border-radius:8px;background:{t['surface']};color:{t['ink']}}}"
+        f"QComboBox:hover{{border-color:{t['accent']};background:{t['hover_bg']}}}"
+        f"QComboBox:focus{{border-color:{t['accent']}}}"
         "QComboBox::drop-down{subcontrol-origin:padding;subcontrol-position:top right;width:24px;border:none}"
-        "QComboBox::down-arrow{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #4D7384}"
+        f"QComboBox::down-arrow{{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid {t['choice_arrow']}}}"
     )
     return box
 
@@ -669,10 +995,16 @@ class PrefsDialog(Sheet):
         self.defaults = defaults
         self.save_cb = save_cb
         self.setWindowTitle("日笺设置")
-        self.setFixedWidth(476)
+        self.setFixedWidth(452)
         self.fields = {}
         self.opts = {}
         self.ready = False
+
+        self.row_labels: list[QLabel] = []
+        self.seps: list[QFrame] = []
+        self.sliders: list[tuple[QSlider, QLabel]] = []
+        self.combos: list[QComboBox] = []
+        self.switches: list[Switch] = []
 
         main = QVBoxLayout(self)
         main.setContentsMargins(24, 20, 24, 20)
@@ -680,13 +1012,12 @@ class PrefsDialog(Sheet):
 
         head = QHBoxLayout()
         head.setSpacing(8)
-        head.addWidget(txt("日笺设置", 20, ink, True))
-        head.addSpacing(4)
-        head.addWidget(txt("仅此电脑", 12, muted))
+        self.title_lbl = txt("日笺设置", 20, THEME["ink"], True)
+        head.addWidget(self.title_lbl)
         head.addStretch()
-        xbtn = tool(self, 0, 0, "close", "关闭", self.reject)
-        xbtn.setFixedSize(28, 28)
-        head.addWidget(xbtn)
+        self.xbtn = tool(self, 0, 0, "close", "关闭", self.reject)
+        self.xbtn.setFixedSize(28, 28)
+        head.addWidget(self.xbtn)
         main.addLayout(head)
 
         self.tabs = QTabBar()
@@ -694,12 +1025,8 @@ class PrefsDialog(Sheet):
         self.tabs.setDrawBase(False)
         self.tabs.setCursor(Qt.PointingHandCursor)
         self.tabs.setFont(font(14))
-        self.tabs.setStyleSheet(
-            "QTabBar::tab{padding:8px 16px;margin-right:4px;color:#4B6B7D;background:#EAF2F5;border-radius:8px}"
-            "QTabBar::tab:hover{background:#DCECEF;color:#146C80}"
-            "QTabBar::tab:selected{background:#146C80;color:white;font-weight:bold}"
-        )
         main.addWidget(self.tabs)
+
         self.stack = QStackedWidget()
         main.addWidget(self.stack)
         self.tabs.currentChanged.connect(self.stack.setCurrentIndex)
@@ -709,130 +1036,152 @@ class PrefsDialog(Sheet):
             panel = QWidget()
             self.stack.addWidget(panel)
             self.col = QVBoxLayout(panel)
-            self.col.setContentsMargins(2, 2, 2, 2)
+            self.col.setContentsMargins(2, 4, 2, 2)
             self.col.setSpacing(0)
             self.col.setAlignment(Qt.AlignTop)
 
-        def row(key, name, hint, control):
+        def row(key, name, control):
             self.fields[key] = control
             line = QHBoxLayout()
-            line.setContentsMargins(0, 12, 0, 12)
+            line.setContentsMargins(0, 11, 0, 11)
             line.setSpacing(10)
-            text = QVBoxLayout()
-            text.setSpacing(3)
-            text.addWidget(txt(name, 15, ink))
-            text.addWidget(txt(hint, 13, muted))
-            line.addLayout(text)
+            lbl = txt(name, 15, THEME["ink"])
+            self.row_labels.append(lbl)
+            line.addWidget(lbl)
             line.addStretch()
             line.addWidget(control)
             self.col.addLayout(line)
             sep = QFrame()
             sep.setFixedHeight(1)
-            sep.setStyleSheet("background:#E4EDF0")
+            self.seps.append(sep)
             self.col.addWidget(sep)
 
-        def toggle(k, n, h):
-            row(k, n, h, Switch())
+        def toggle(k, n):
+            sw = Switch()
+            self.switches.append(sw)
+            row(k, n, sw)
 
-        def select(k, n, h, values, labels):
+        def select(k, n, values, labels, preview_on_change: bool = False):
             box = style_combo(QComboBox())
             box.setFixedWidth(148)
             box.addItems(labels)
             self.opts[k] = values
-            row(k, n, h, box)
+            self.combos.append(box)
+            if preview_on_change:
+                box.currentIndexChanged.connect(self.preview)
+            row(k, n, box)
 
-        def slide(k, n, h, lo, hi, unit, step=1):
+        def slide(k, n, lo, hi, unit, step=1):
             s = QSlider(Qt.Horizontal)
             s.setRange(lo, hi)
             s.setSingleStep(step)
             s.setFixedWidth(130)
             s.setCursor(Qt.PointingHandCursor)
-            s.setStyleSheet(
-                "QSlider::groove:horizontal{height:5px;background:#D6E5EB;border-radius:2px}"
-                "QSlider::sub-page:horizontal{background:#42949D;border-radius:2px}"
-                "QSlider::handle:horizontal{width:15px;height:15px;margin:-5px 0;border-radius:7px;background:#146C80}"
-            )
-            val = txt("", 13, accent, True)
+            val = txt("", 13, THEME["accent"], True)
             val.setFixedWidth(56)
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self.sliders.append((s, val))
             ctl = QWidget()
-            l = QHBoxLayout(ctl)
-            l.setContentsMargins(0, 0, 0, 0)
-            l.addWidget(s)
-            l.addWidget(val)
-            row(k, n, h, ctl)
+            lay = QHBoxLayout(ctl)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(s)
+            lay.addWidget(val)
+            row(k, n, ctl)
             self.fields[k] = s
             s.valueChanged.connect(lambda v: val.setText(str(v) + unit))
             s.valueChanged.connect(self.preview)
             val.setText(str(lo) + unit)
 
         page("外观")
-        slide("opacity", "不透明度", "降低后可透出桌面壁纸", 60, 100, "%")
-        slide("size", "任务字号", "调整标题和时间的大小", 12, 19, " px")
-        slide("width", "窗口宽度", "加宽可显示更长的标题", 340, 560, " px", 10)
-        slide("height", "窗口高度", "调整可见的任务行数", 420, 900, " px", 10)
+        select("theme", "主题", ["system", "light", "dark"], ["跟随系统", "浅色海湾", "深海夜色"], preview_on_change=True)
+        slide("opacity", "不透明度", 60, 100, "%")
+        slide("size", "任务字号", 12, 19, " px")
+        slide("width", "窗口宽度", 340, 560, " px", 10)
+        slide("height", "窗口高度", 420, 900, " px", 10)
 
         page("桌面")
-        toggle("startup", "登录 Windows 后启动", "仅对当前 Windows 用户生效")
-        toggle("dock", "启动时置于桌面底层", "关闭后启动时直接显示浮窗")
-        toggle("remember", "记住窗口位置", "下次打开时恢复上次停留的位置")
-        select("interval", "兜底同步间隔", "实时同步下仅作离线兜底检查", [15, 30, 60, 180, 300], ["15 秒", "30 秒", "1 分钟", "3 分钟", "5 分钟"])
-        self.col.addSpacing(12)
-        self.col.addWidget(txt("全局快捷键：Alt+Shift+D 随时呼出日笺，Ctrl+Shift+V 智能提取剪贴板。", 12, muted))
+        toggle("startup", "登录 Windows 后启动")
+        toggle("dock", "启动时置于桌面底层")
+        toggle("remember", "记住窗口位置")
+        select("interval", "兜底同步间隔", [15, 30, 60, 180, 300], ["15 秒", "30 秒", "1 分钟", "3 分钟", "5 分钟"])
 
         page("提醒")
-        toggle("sound", "提醒声音", "关闭声音后仍弹出右下角提醒卡片")
-        select("lead", "提前提醒", "用于未单独设置提前量的定时任务", [0, 5, 10, 15, 30, 60], ["到点提醒", "提前 5 分钟", "提前 10 分钟", "提前 15 分钟", "提前 30 分钟", "提前 1 小时"])
-        select("snooze", "稍后提醒", "点击右下角卡片稍后提醒的时长", [5, 10, 15, 30, 60], ["5 分钟", "10 分钟", "15 分钟", "30 分钟", "1 小时"])
-        self.col.addSpacing(12)
-        self.col.addWidget(txt("仅在日笺运行时弹出右下角提醒卡片；另一端完成后自动消重。", 12, muted))
+        toggle("sound", "提醒声音")
+        select("lead", "提前提醒", [0, 5, 10, 15, 30, 60], ["到点提醒", "提前 5 分钟", "提前 10 分钟", "提前 15 分钟", "提前 30 分钟", "提前 1 小时"])
+        select("snooze", "稍后提醒", [5, 10, 15, 30, 60], ["5 分钟", "10 分钟", "15 分钟", "30 分钟", "1 小时"])
 
         page("清单")
-        toggle("group", "单列本周事项", "本周从周一到周日，其他待办归入未完成")
-        select("order", "排序方式", "置顶项始终排在组内最前", [0, 1, 2], ["时间从早到晚", "时间从晚到早", "按标题排序"])
-        toggle("hide", "隐藏未定时间的任务", "只影响显示，不会删除或停止同步")
-        self.col.addSpacing(12)
-        self.col.addWidget(txt("隐藏后，快速添加的无日期任务也会被收起。", 12, muted))
+        toggle("group", "单列本周事项")
+        select("order", "排序方式", [0, 1, 2], ["时间从早到晚", "时间从晚到早", "按标题排序"])
+        toggle("hide", "隐藏未定时间的任务")
 
         actions = QHBoxLayout()
         actions.setContentsMargins(0, 6, 0, 0)
         actions.setSpacing(10)
-        reset = QPushButton("恢复默认")
-        reset.setObjectName("ghost")
-        reset.setFont(font(14))
-        reset.setStyleSheet(
-            "QPushButton{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:#577080}"
-            "QPushButton:hover{background:#EBF3F5;color:#146C80}"
-        )
-        cancel = QPushButton("取消")
-        cancel.setFont(font(14))
-        cancel.setStyleSheet(
-            "QPushButton{padding:8px 18px;border:1px solid #CFE0E8;border-radius:8px;background:white;color:#18354C}"
-            "QPushButton:hover{background:#EAF4F7;border-color:#9AC2D0}"
-        )
-        save = QPushButton("保存设置")
-        save.setObjectName("primary")
-        save.setDefault(True)
-        save.setFont(font(14, True))
-        save.setStyleSheet(
-            "QPushButton{padding:8px 20px;border:0;border-radius:8px;background:#146C80;color:white}"
-            "QPushButton:hover{background:#0E5566}"
-        )
-        for b in (reset, cancel, save):
+        self.reset_btn = QPushButton("恢复默认")
+        self.reset_btn.setObjectName("ghost")
+        self.reset_btn.setFont(font(14))
+        self.cancel_btn = QPushButton("取消")
+        self.cancel_btn.setFont(font(14))
+        self.save_btn = QPushButton("保存设置")
+        self.save_btn.setObjectName("primary")
+        self.save_btn.setDefault(True)
+        self.save_btn.setFont(font(14, True))
+        for b in (self.reset_btn, self.cancel_btn, self.save_btn):
             b.setCursor(Qt.PointingHandCursor)
-            b.setAutoDefault(b is save)
-        actions.addWidget(reset)
+            b.setAutoDefault(b is self.save_btn)
+        actions.addWidget(self.reset_btn)
         actions.addStretch()
-        actions.addWidget(cancel)
-        actions.addWidget(save)
+        actions.addWidget(self.cancel_btn)
+        actions.addWidget(self.save_btn)
         main.addLayout(actions)
 
-        reset.clicked.connect(lambda: self.load(self.defaults))
-        cancel.clicked.connect(self.reject)
-        save.clicked.connect(self._on_save)
+        self.reset_btn.clicked.connect(lambda: self.load(self.defaults))
+        self.cancel_btn.clicked.connect(self.reject)
+        self.save_btn.clicked.connect(self._on_save)
+        self.apply_theme()
         self.load(win.pref)
         self.ready = True
         self.stack.setCurrentIndex(0)
+
+    def apply_theme(self) -> None:
+        t = THEME
+        self.apply_sheet_style()
+        self.title_lbl.setStyleSheet(f"color:{t['ink']};background:transparent;")
+        restyle_tool(self.xbtn, "close")
+        self.tabs.setStyleSheet(
+            f"QTabBar::tab{{padding:8px 14px;margin-right:4px;color:{t['tab_fg']};background:{t['tab_bg']};border-radius:8px}}"
+            f"QTabBar::tab:hover{{background:{t['tab_hover']};color:{t['accent']}}}"
+            f"QTabBar::tab:selected{{background:{t['accent']};color:white;font-weight:bold}}"
+        )
+        for lbl in self.row_labels:
+            lbl.setStyleSheet(f"color:{t['ink']};background:transparent;")
+        for sep in self.seps:
+            sep.setStyleSheet(f"background:{t['sep']}")
+        for s, val in self.sliders:
+            s.setStyleSheet(
+                f"QSlider::groove:horizontal{{height:5px;background:{t['slider_groove']};border-radius:2px}}"
+                f"QSlider::sub-page:horizontal{{background:{t['slider_sub']};border-radius:2px}}"
+                f"QSlider::handle:horizontal{{width:15px;height:15px;margin:-5px 0;border-radius:7px;background:{t['accent']}}}"
+            )
+            val.setStyleSheet(f"color:{t['accent']};background:transparent;")
+        for box in self.combos:
+            style_combo(box)
+        for sw in self.switches:
+            sw.update()
+        self.reset_btn.setStyleSheet(
+            f"QPushButton{{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:{t['muted']}}}"
+            f"QPushButton:hover{{background:{t['chip_bg']};color:{t['accent']}}}"
+        )
+        self.cancel_btn.setStyleSheet(
+            f"QPushButton{{padding:8px 18px;border:1px solid {t['input_border']};border-radius:8px;background:{t['surface']};color:{t['ink']}}}"
+            f"QPushButton:hover{{background:{t['hover_bg']};border-color:{t['sheet_border']}}}"
+        )
+        self.save_btn.setStyleSheet(
+            f"QPushButton{{padding:8px 20px;border:0;border-radius:8px;background:{t['accent']};color:white}}"
+            f"QPushButton:hover{{background:{t['accent_hover']}}}"
+        )
+        self.update()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton and e.position().y() < 64:
@@ -850,17 +1199,20 @@ class PrefsDialog(Sheet):
         self.ready = False
         for k, c in self.fields.items():
             if k in self.opts:
-                c.setCurrentIndex(self.opts[k].index(d[k]))
+                val = d.get(k, self.defaults[k])
+                idx = self.opts[k].index(val) if val in self.opts[k] else 0
+                c.setCurrentIndex(idx)
             elif isinstance(c, Switch):
-                c.setChecked(d[k])
+                c.setChecked(d.get(k, self.defaults[k]))
             else:
-                c.setValue(d[k])
+                c.setValue(d.get(k, self.defaults[k]))
         self.ready = True
         self.preview()
 
     def preview(self, *_):
         if self.ready:
             self.win.layout_for(self.values())
+            self.apply_theme()
 
     def _on_save(self):
         if self.save_cb(self.values()):

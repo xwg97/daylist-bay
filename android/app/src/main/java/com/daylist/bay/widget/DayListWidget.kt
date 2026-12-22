@@ -2,6 +2,7 @@ package com.daylist.bay.widget
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -149,13 +150,23 @@ private fun DayListWidgetContent(
     val showBottomBar = size.height >= 265.dp && !compactWidth
 
     val opacity = (settings.widgetOpacityPercent.coerceIn(60, 100) / 100f)
-    val bgCard = Color(0xFFFBFDFE).copy(alpha = opacity)
-    val ink = Color(0xFF18354C)
-    val accent = Color(0xFF146C80)
-    val muted = Color(0xFF577080)
-    val hot = Color(0xFFB54D37)
-    val pinnedColor = Color(0xFF126E78)
-    val dividerColor = Color(0xFFE6EEF1)
+    val isDark = when (settings.themeMode) {
+        1 -> false
+        2 -> true
+        else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+    val bgCard = (if (isDark) Color(0xFF0F1B24) else Color(0xFFFBFDFE)).copy(alpha = opacity)
+    val ink = if (isDark) Color(0xFFE5F1F6) else Color(0xFF18354C)
+    val accent = if (isDark) Color(0xFF39A8B8) else Color(0xFF146C80)
+    val muted = if (isDark) Color(0xFF8AA5B5) else Color(0xFF577080)
+    val hot = if (isDark) Color(0xFFEE7A64) else Color(0xFFB54D37)
+    val pinnedColor = if (isDark) Color(0xFF56C8D6) else Color(0xFF126E78)
+    val dividerColor = if (isDark) Color(0xFF1D313F) else Color(0xFFE6EEF1)
+    val headerSub = if (isDark) Color(0xFFA6C3D2) else Color(0xFF3A6173)
+    val pinnedPillBg = if (isDark) Color(0xFF1A3440) else Color(0xFFDDF0F2)
+    val refreshPillBg = if (isDark) Color(0x50162632) else Color(0x70FFFFFF)
+    val bottomBarBg = (if (isDark) Color(0xFF162632) else Color(0xFFEFF5F8)).copy(alpha = (opacity + 0.05f).coerceAtMost(1f))
+    val bottomBarFg = if (isDark) Color(0xFF8AA5B5) else Color(0xFF7B95A3)
 
     val headerHeightDp = when {
         compactHeight -> 50.dp
@@ -166,7 +177,8 @@ private fun DayListWidgetContent(
     val headerBitmap = BaySceneBitmapRenderer.renderHeader(
         widthPx = (size.width.value * 2.4f).toInt().coerceIn(320, 960),
         heightPx = (headerHeightDp.value * 2.4f).toInt().coerceIn(110, 240),
-        opacityPercent = settings.widgetOpacityPercent
+        opacityPercent = settings.widgetOpacityPercent,
+        dark = isDark
     )
 
     val openMainIntent = Intent(context, MainActivity::class.java).apply {
@@ -227,7 +239,7 @@ private fun DayListWidgetContent(
                             Text(
                                 text = "${grouped.visiblePendingCount}项",
                                 style = TextStyle(
-                                    color = ColorProvider(Color(0xFF3A6173)),
+                                    color = ColorProvider(headerSub),
                                     fontSize = 11.sp
                                 ),
                                 maxLines = 1
@@ -255,7 +267,7 @@ private fun DayListWidgetContent(
                         Text(
                             text = "${TaskGrouping.formatChineseWeekday(today)}  ·  ${grouped.visiblePendingCount} 项待办",
                             style = TextStyle(
-                                color = ColorProvider(Color(0xFF3A6173)),
+                                color = ColorProvider(headerSub),
                                 fontSize = 11.sp
                             ),
                             maxLines = 1
@@ -269,7 +281,7 @@ private fun DayListWidgetContent(
                         modifier = GlanceModifier
                             .size(30.dp)
                             .cornerRadius(9.dp)
-                            .background(Color(0x70FFFFFF))
+                            .background(refreshPillBg)
                             .clickable(actionRunCallback<SyncWidgetAction>()),
                         contentAlignment = Alignment.Center
                     ) {
@@ -340,6 +352,7 @@ private fun DayListWidgetContent(
                             compactHeight = compactHeight,
                             ink = ink,
                             pinnedColor = pinnedColor,
+                            pinnedPillBg = pinnedPillBg,
                             muted = muted,
                             hot = hot,
                             dividerColor = dividerColor
@@ -367,6 +380,7 @@ private fun DayListWidgetContent(
                             compactHeight = compactHeight,
                             ink = ink,
                             pinnedColor = pinnedColor,
+                            pinnedPillBg = pinnedPillBg,
                             muted = muted,
                             hot = hot,
                             dividerColor = dividerColor
@@ -390,15 +404,15 @@ private fun DayListWidgetContent(
                         .fillMaxWidth()
                         .height(34.dp)
                         .cornerRadius(11.dp)
-                        .background(Color(0xFFEFF5F8).copy(alpha = (opacity + 0.05f).coerceAtMost(1f)))
+                        .background(bottomBarBg)
                         .clickable(actionStartActivity(openQuickAddIntent))
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "添加待办，自动识别日期…",
+                        text = "添加待办…",
                         style = TextStyle(
-                            color = ColorProvider(Color(0xFF7B95A3)),
+                            color = ColorProvider(bottomBarFg),
                             fontSize = 12.sp
                         ),
                         maxLines = 1
@@ -452,6 +466,7 @@ private fun WidgetTaskRow(
     compactHeight: Boolean,
     ink: Color,
     pinnedColor: Color,
+    pinnedPillBg: Color,
     muted: Color,
     hot: Color,
     dividerColor: Color
@@ -511,7 +526,7 @@ private fun WidgetTaskRow(
                 Box(
                     modifier = GlanceModifier
                         .cornerRadius(5.dp)
-                        .background(Color(0xFFDDF0F2))
+                        .background(pinnedPillBg)
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                         .clickable(actionStartActivity(openDetailIntent))
                 ) {

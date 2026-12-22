@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,8 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.daylist.bay.data.local.TaskEntity
 import com.daylist.bay.domain.SharedTextDraft
+import com.daylist.bay.domain.TaskGrouping
+import com.daylist.bay.ui.components.BayDateTimePickerContent
 import com.daylist.bay.ui.components.BayPillButton
 import com.daylist.bay.ui.theme.BayColors
 import java.time.Instant
@@ -59,7 +63,12 @@ fun SharedTextSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(draft) { mutableStateOf(draft.title) }
     var body by remember(draft) { mutableStateOf(draft.body) }
-    var keepDate by remember(draft) { mutableStateOf(draft.recognized != null) }
+    var dueDate by remember(draft) { mutableStateOf(draft.recognized?.dueDate) }
+    var dueDateTime by remember(draft) { mutableStateOf(draft.recognized?.dueDateTime) }
+    var showPicker by remember { mutableStateOf(false) }
+
+    val hasDue = dueDate != null || dueDateTime != null
+    val scheduleText = TaskGrouping.formatDetailSchedule(dueDate, dueDateTime)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -77,7 +86,7 @@ fun SharedTextSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "从分享文本新建待办",
+                text = "新建待办",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 color = BayColors.Ink
@@ -86,40 +95,51 @@ fun SharedTextSheet(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("提取标题") },
+                label = { Text("标题") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = BayColors.Accent,
                     unfocusedBorderColor = BayColors.Border,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White
+                    focusedContainerColor = BayColors.Surface,
+                    unfocusedContainerColor = BayColors.Surface,
+                    focusedTextColor = BayColors.Ink,
+                    unfocusedTextColor = BayColors.Ink,
+                    focusedLabelColor = BayColors.Accent,
+                    unfocusedLabelColor = BayColors.Muted,
+                    cursorColor = BayColors.Accent
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (draft.recognized != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (hasDue) BayColors.ChipBg else BayColors.InputBg,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { showPicker = true }
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (keepDate) BayColors.ChipBg else Color(0xFFF0F4F6),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = if (keepDate) "识别时间：${draft.recognized.label}" else "已忽略识别时间",
-                            fontSize = 13.sp,
-                            color = if (keepDate) BayColors.Accent else BayColors.Muted,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
+                    Text(
+                        text = "$scheduleText  ▾",
+                        fontSize = 13.sp,
+                        color = if (hasDue) BayColors.Accent else BayColors.Muted,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+                if (hasDue) {
                     Spacer(Modifier.width(8.dp))
                     BayPillButton(
-                        text = if (keepDate) "忽略时间" else "恢复时间",
-                        onClick = { keepDate = !keepDate }
+                        text = "清除",
+                        onClick = {
+                            dueDate = null
+                            dueDateTime = null
+                        }
                     )
                 }
             }
@@ -127,15 +147,20 @@ fun SharedTextSheet(
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it },
-                label = { Text("正文（保留通知原文）") },
+                label = { Text("正文") },
                 minLines = 3,
                 maxLines = 6,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = BayColors.Accent,
                     unfocusedBorderColor = BayColors.Border,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White
+                    focusedContainerColor = BayColors.Surface,
+                    unfocusedContainerColor = BayColors.Surface,
+                    focusedTextColor = BayColors.Ink,
+                    unfocusedTextColor = BayColors.Ink,
+                    focusedLabelColor = BayColors.Accent,
+                    unfocusedLabelColor = BayColors.Muted,
+                    cursorColor = BayColors.Accent
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -151,8 +176,7 @@ fun SharedTextSheet(
                 )
                 Button(
                     onClick = {
-                        val rec = if (keepDate) draft.recognized else null
-                        onConfirm(title.trim(), body.trim(), rec?.dueDate, rec?.dueDateTime)
+                        onConfirm(title.trim(), body.trim(), dueDate, dueDateTime)
                     },
                     enabled = title.isNotBlank(),
                     shape = RoundedCornerShape(10.dp),
@@ -161,7 +185,40 @@ fun SharedTextSheet(
                         .weight(1.4f)
                         .height(42.dp)
                 ) {
-                    Text("保存待办", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("保存", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    if (showPicker) {
+        Dialog(onDismissRequest = { showPicker = false }) {
+            Surface(shape = RoundedCornerShape(18.dp), color = BayColors.Bg, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    BayDateTimePickerContent(
+                        initialDate = dueDate,
+                        initialDateTime = dueDateTime,
+                        allowClear = true,
+                        isRepeating = false,
+                        onSelect = { d, dt ->
+                            dueDate = d
+                            dueDateTime = dt
+                        },
+                        onClear = {
+                            dueDate = null
+                            dueDateTime = null
+                            showPicker = false
+                        }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(
+                            onClick = { showPicker = false },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BayColors.Accent),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                        ) { Text("完成", fontSize = 14.sp) }
+                    }
                 }
             }
         }
@@ -194,7 +251,7 @@ fun TrashSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "最近删除（回收站）",
+                    text = "回收站",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = BayColors.Ink,
@@ -206,11 +263,6 @@ fun TrashSheet(
                     color = BayColors.Muted
                 )
             }
-            Text(
-                text = "点击「恢复」可将误删的待办重新放回列表并同步到电脑端。",
-                fontSize = 12.sp,
-                color = BayColors.Muted
-            )
 
             if (deletedTasks.isEmpty()) {
                 Box(
@@ -234,7 +286,7 @@ fun TrashSheet(
                         } ?: ""
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF3F8FA),
+                            color = BayColors.Card,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -252,7 +304,7 @@ fun TrashSheet(
                                     )
                                     if (delTime.isNotEmpty()) {
                                         Text(
-                                            text = "删除于 $delTime",
+                                            text = delTime,
                                             fontSize = 11.sp,
                                             color = BayColors.Muted
                                         )

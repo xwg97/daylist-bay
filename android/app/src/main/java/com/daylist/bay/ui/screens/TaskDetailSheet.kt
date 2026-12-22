@@ -299,7 +299,7 @@ fun TaskDetailSheet(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (task.isCompleted) Color(0xFF80A0A9) else Color(0xFF188A82))
+                                .background(if (task.isCompleted) BayColors.Muted else BayColors.StatusOk)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -334,7 +334,7 @@ fun TaskDetailSheet(
                     ) {
                         Icon(Icons.Outlined.Schedule, contentDescription = null, tint = BayColors.Muted, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("$scheduleLabel  ▾", fontSize = 13.sp, color = Color(0xFF26566B), fontWeight = FontWeight.Medium)
+                        Text("$scheduleLabel  ▾", fontSize = 13.sp, color = BayColors.HeaderSub, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -371,7 +371,7 @@ fun TaskDetailSheet(
                     Box {
                         val leadText = if (!canEditRemind) "不提醒" else LEAD_OPTIONS.firstOrNull { it.first == leadMinutes }?.second ?: "提前 ${leadMinutes} 分钟"
                         DetailChip("$leadText  ▾", enabled = canEditRemind) { showLeadMenu = true }
-                        DropdownMenu(expanded = showLeadMenu, onDismissRequest = { showLeadMenu = false }, modifier = Modifier.background(BayColors.Bg)) {
+                        DropdownMenu(expanded = showLeadMenu, onDismissRequest = { showLeadMenu = false }, modifier = Modifier.background(BayColors.Surface)) {
                             LEAD_OPTIONS.forEach { (v, lbl) ->
                                 DropdownMenuItem(text = { Text(lbl, color = BayColors.Ink) }, onClick = {
                                     leadMinutes = v
@@ -387,13 +387,13 @@ fun TaskDetailSheet(
                     Box {
                         val pLabel = PRIORITY_OPTIONS.firstOrNull { it.first == priority }?.second ?: "无优先级"
                         val pCol = when (priority) {
-                            1 -> Color(0xFFB84436)
-                            5 -> Color(0xFFA96510)
-                            9 -> Color(0xFF3079B5)
-                            else -> Color(0xFF245B6B)
+                            1 -> BayColors.PriorityHigh
+                            5 -> BayColors.PriorityMedium
+                            9 -> BayColors.PriorityLow
+                            else -> BayColors.ChipFg
                         }
                         DetailChip("$pLabel  ▾", textColor = pCol) { showPriorityMenu = true }
-                        DropdownMenu(expanded = showPriorityMenu, onDismissRequest = { showPriorityMenu = false }, modifier = Modifier.background(BayColors.Bg)) {
+                        DropdownMenu(expanded = showPriorityMenu, onDismissRequest = { showPriorityMenu = false }, modifier = Modifier.background(BayColors.Surface)) {
                             PRIORITY_OPTIONS.forEach { (v, lbl) ->
                                 DropdownMenuItem(text = { Text(lbl, color = BayColors.Ink) }, onClick = {
                                     priority = v
@@ -416,7 +416,7 @@ fun TaskDetailSheet(
                     Box {
                         val repLabel = REPEAT_OPTIONS.firstOrNull { it.first == rrule }?.second ?: "不重复"
                         DetailChip("$repLabel  ▾", enabled = dueDateTime != null) { showRepeatMenu = true }
-                        DropdownMenu(expanded = showRepeatMenu, onDismissRequest = { showRepeatMenu = false }, modifier = Modifier.background(BayColors.Bg)) {
+                        DropdownMenu(expanded = showRepeatMenu, onDismissRequest = { showRepeatMenu = false }, modifier = Modifier.background(BayColors.Surface)) {
                             REPEAT_OPTIONS.forEach { (v, lbl) ->
                                 DropdownMenuItem(text = { Text(lbl, color = BayColors.Ink) }, onClick = {
                                     rrule = v
@@ -434,7 +434,7 @@ fun TaskDetailSheet(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text("详细内容", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BayColors.Muted)
                     Spacer(Modifier.width(10.dp))
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFDFEBEF))
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = BayColors.Divider)
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
@@ -456,8 +456,8 @@ fun TaskDetailSheet(
                     val doneCount = checklistItems.count { it.checked }
                     Surface(
                         shape = RoundedCornerShape(11.dp),
-                        color = Color(0xFFF2F8FA),
-                        border = BorderStroke(1.dp, Color(0xFFDCEAF0)),
+                        color = BayColors.Card,
+                        border = BorderStroke(1.dp, BayColors.CardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -487,10 +487,10 @@ fun TaskDetailSheet(
                                         modifier = Modifier
                                             .size(20.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (item.checked) BayColors.Accent else Color.White)
+                                            .background(if (item.checked) BayColors.Accent else BayColors.Surface)
                                             .border(
                                                 width = if (item.checked) 0.dp else 1.5.dp,
-                                                color = if (item.checked) Color.Transparent else Color(0xFF8FAEBB),
+                                                color = if (item.checked) Color.Transparent else BayColors.CircleBorder,
                                                 shape = RoundedCornerShape(6.dp)
                                             )
                                     ) {
@@ -528,7 +528,7 @@ fun TaskDetailSheet(
                     textStyle = TextStyle(fontSize = 15.sp, color = BayColors.Ink, lineHeight = 23.sp),
                     cursorBrush = SolidColor(BayColors.Accent),
                     decorationBox = { inner ->
-                        if (body.isEmpty()) Text("添加详细说明、会议通知或备注（停顿半秒自动保存）…", fontSize = 14.sp, color = Color(0xFF9CB0BB))
+                        if (body.isEmpty()) Text("添加备注…", fontSize = 14.sp, color = BayColors.Muted)
                         inner()
                     },
                     modifier = Modifier
@@ -538,7 +538,7 @@ fun TaskDetailSheet(
                 Spacer(Modifier.height(16.dp))
             }
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 22.dp), color = Color(0xFFDDE9ED))
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 22.dp), color = BayColors.Divider)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -549,7 +549,7 @@ fun TaskDetailSheet(
                     Text(
                         text = if (copiedFlash) "已复制" else "复制正文",
                         fontSize = 13.sp,
-                        color = Color(0xFF497382),
+                        color = BayColors.Accent,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -568,7 +568,7 @@ fun TaskDetailSheet(
                 Text(
                     text = "删除",
                     fontSize = 14.sp,
-                    color = Color(0xFFAF5143),
+                    color = BayColors.Hot,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -628,14 +628,15 @@ private fun DetailChip(
     text: String,
     selected: Boolean = false,
     enabled: Boolean = true,
-    textColor: Color = Color(0xFF245B6B),
+    textColor: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
     val bg = if (selected) BayColors.Accent else BayColors.ChipBg
+    val resolvedText = if (textColor == Color.Unspecified) BayColors.ChipFg else textColor
     val fg = when {
-        !enabled -> Color(0xFF69818A)
+        !enabled -> BayColors.DisabledFg
         selected -> Color.White
-        else -> textColor
+        else -> resolvedText
     }
     Box(
         modifier = Modifier
@@ -660,18 +661,12 @@ fun DeleteConfirmDialog(
             Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (repeating) "删除重复事项？" else "删除这条事项？", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = BayColors.Ink)
                 Text(title.replace("\n", " "), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BayColors.Accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (repeating) "删除后，所有同步设备都会移除这条事项、正文和后续重复安排。" else "这条事项和正文将从所有同步设备中删除。",
-                    fontSize = 14.sp,
-                    color = Color(0xFF425E71),
-                    lineHeight = 20.sp
-                )
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Button(
                         onClick = onCancel,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BayColors.ChipBg, contentColor = Color(0xFF215B69))
+                        colors = ButtonDefaults.buttonColors(containerColor = BayColors.ChipBg, contentColor = BayColors.ChipFg)
                     ) { Text("取消") }
                     Spacer(Modifier.width(10.dp))
                     Button(

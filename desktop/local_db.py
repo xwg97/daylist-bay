@@ -571,36 +571,63 @@ class LocalDB:
                 "UPDATE tasks SET version = ?, base_version = ?, dirty = 0 WHERE id = ? AND version <= ?",
                 (server_version, server_version, task_id, server_version),
             )
+            self._conn.execute(
+                "UPDATE tasks SET base_version = ? WHERE id = ? AND version > ? AND base_version < ?",
+                (server_version, task_id, server_version, server_version),
+            )
             self._conn.commit()
 
     def apply_remote(self, remote: TaskRecord) -> bool:
-        """Applies decrypted remote task. If local has unsynced edits, preserves a conflict copy."""
+        """Applies decrypted remote task. Ignores stale/self-echo versions; preserves conflict copy only on true cross-device concurrent edits."""
         with self._lock:
             local = self.get(remote.id)
-            if local and local.dirty and not local.is_deleted and not remote.is_deleted:
-                if local.title != remote.title or local.body != remote.body:
-                    # Preserve local edits as a conflict copy so user never loses text
-                    conflict = TaskRecord(
-                        id=str(uuid.uuid4()),
-                        title=f"{local.title}（冲突副本）",
-                        body=local.body,
-                        status=local.status,
-                        due_type=local.due_type,
-                        due_date=local.due_date,
-                        due_millis=local.due_millis,
-                        completed_millis=local.completed_millis,
-                        priority=local.priority,
-                        pinned=local.pinned,
-                        lead_minutes=local.lead_minutes,
-                        rrule=local.rrule,
-                        deleted_millis=None,
-                        version=1,
-                        base_version=0,
-                        dirty=True,
-                        updated_millis=now_ms(),
-                        device_id=self.device_id,
-                    )
-                    self._upsert(conflict)
+            if local is not None:
+                # 1. Stale or already-applied version (e.g. pull echo of our own earlier push)
+                if remote.version <= local.base_version:
+                    return False
+                if local.dirty:
+                    # 2. Echo of our own earlier edit while a newer local edit is pending
+                    if remote.device_id == self.device_id and remote.version < local.version:
+                        if remote.version > local.base_version:
+                            local.base_version = remote.version
+                            self._upsert(local)
+                        return False
+                    # 3. Exact same version & content from ourselves -> just clear dirty
+                    if (
+                        remote.device_id == self.device_id
+                        and remote.version == local.version
+                        and local.title == remote.title
+                        and local.body == remote.body
+                        and local.is_deleted == remote.is_deleted
+                    ):
+                        local.base_version = remote.version
+                        local.dirty = False
+                        self._upsert(local)
+                        return False
+                    # 4. True concurrent edit from another device (or diverged content) -> preserve conflict copy
+                    if not local.is_deleted and not remote.is_deleted:
+                        if local.title != remote.title or local.body != remote.body:
+                            conflict = TaskRecord(
+                                id=str(uuid.uuid4()),
+                                title=f"{local.title}（冲突副本）",
+                                body=local.body,
+                                status=local.status,
+                                due_type=local.due_type,
+                                due_date=local.due_date,
+                                due_millis=local.due_millis,
+                                completed_millis=local.completed_millis,
+                                priority=local.priority,
+                                pinned=local.pinned,
+                                lead_minutes=local.lead_minutes,
+                                rrule=local.rrule,
+                                deleted_millis=None,
+                                version=1,
+                                base_version=0,
+                                dirty=True,
+                                updated_millis=now_ms(),
+                                device_id=self.device_id,
+                            )
+                            self._upsert(conflict)
             remote.base_version = remote.version
             remote.dirty = False
             self._upsert(remote)

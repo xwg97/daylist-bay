@@ -13,6 +13,7 @@ import com.daylist.bay.data.repo.SyncStatus
 import com.daylist.bay.data.repo.TaskEditDelta
 import com.daylist.bay.data.repo.UndoCandidate
 import com.daylist.bay.data.sync.DevicesResponse
+import com.daylist.bay.domain.ChecklistHelper
 import com.daylist.bay.domain.ChineseDateRecognizer
 import com.daylist.bay.domain.RecognizedDate
 import com.daylist.bay.domain.SharedTextDraft
@@ -42,7 +43,9 @@ data class TaskRowUi(
     val isCompleted: Boolean,
     val pinned: Boolean,
     val priority: Int,
-    val hasRepeat: Boolean
+    val hasRepeat: Boolean,
+    val checklistBadge: String = "",
+    val hasNote: Boolean = false
 )
 
 @Immutable
@@ -72,6 +75,7 @@ data class MainUiState(
     val showSyncSheet: Boolean = false,
     val showTrashSheet: Boolean = false,
     val sharedDraft: SharedTextDraft? = null,
+    val clipboardBanner: SharedTextDraft? = null,
     val searchOpen: Boolean = false,
     val searchQuery: String = "",
     val searchFilter: String = "all",
@@ -95,6 +99,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val showSyncSheet = MutableStateFlow(false)
     private val showTrashSheet = MutableStateFlow(false)
     private val sharedDraft = MutableStateFlow<SharedTextDraft?>(null)
+    private val clipboardBannerFlow = MutableStateFlow<SharedTextDraft?>(null)
+    private var clipboardBannerHash: String? = null
     private val searchOpen = MutableStateFlow(false)
     private val searchQuery = MutableStateFlow("")
     private val searchFilter = MutableStateFlow("all")
@@ -130,16 +136,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val zone = ZoneId.systemDefault()
         val now = LocalDateTime.now(zone)
 
-        fun TaskEntity.toRowUi(): TaskRowUi = TaskRowUi(
-            uid = uid,
-            displayTitle = if (summary.indexOf('\n') >= 0) summary.replace('\n', ' ') else summary,
-            stamp = TaskGrouping.formatRowStamp(this, today, zone),
-            isOverdue = TaskGrouping.isOverdue(this, now, zone),
-            isCompleted = isCompleted,
-            pinned = pinned,
-            priority = priority,
-            hasRepeat = !rrule.isNullOrBlank()
-        )
+        fun TaskEntity.toRowUi(): TaskRowUi {
+            val chkItems = ChecklistHelper.parse(description)
+            val badge = if (chkItems.isNotEmpty()) {
+                val doneN = chkItems.count { it.checked }
+                "$doneN/${chkItems.size}"
+            } else {
+                ""
+            }
+            return TaskRowUi(
+                uid = uid,
+                displayTitle = if (summary.indexOf('\n') >= 0) summary.replace('\n', ' ') else summary,
+                stamp = TaskGrouping.formatRowStamp(this, today, zone),
+                isOverdue = TaskGrouping.isOverdue(this, now, zone),
+                isCompleted = isCompleted,
+                pinned = pinned,
+                priority = priority,
+                hasRepeat = !rrule.isNullOrBlank(),
+                checklistBadge = badge,
+                hasNote = badge.isEmpty() && description.isNotBlank()
+            )
+        }
 
         val groupedRaw = TaskGrouping.group(tasks, settings, today, zone)
         val groupedRows = GroupedTaskRows(
@@ -194,8 +211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         combine(showTimedAddSheet, showSettingsSheet, showSyncSheet, showTrashSheet, sharedDraft) { t, s, sy, tr, sh ->
             ModalUi(t, s, sy, tr, sh)
         },
-        focusQuickAddSignal
-    ) { bundle, (status, undo, fb), local, modal, focusSig ->
+        combine(focusQuickAddSignal, clipboardBannerFlow) { f, c -> f to c }
+    ) { bundle, (status, undo, fb), local, modal, (focusSig, clipBanner) ->
         MainUiState(
             grouped = bundle.grouped,
             headerDateLabel = bundle.headerDateLabel,
@@ -214,6 +231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showSyncSheet = modal.showSync,
             showTrashSheet = modal.showTrash,
             sharedDraft = modal.sharedDraft,
+            clipboardBanner = clipBanner,
             searchOpen = bundle.searchOpen,
             searchQuery = bundle.searchQuery,
             searchFilter = bundle.searchFilter,
@@ -270,8 +288,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun receiveSharedText(raw: String) {
         val trimmed = raw.trim()
         if (trimmed.isNotEmpty()) {
+            clipboardBannerFlow.value = null
+            clipboardBannerHash = null
             sharedDraft.value = ChineseDateRecognizer.parseSharedText(trimmed)
         }
+    }
+
+    fun offerClipboardText(raw: String, hash: String) {
+        if (sharedDraft.value != null) return
+        val draft = ChineseDateRecognizer.parseSharedText(raw)
+        if (draft.title.isNotBlank() && (draft.recognized != null || raw.contains('\n'))) {
+            clipboardBannerHash = hash
+            clipboardBannerFlow.value = draft
+        }
+    }
+
+    fun acceptClipboardBanner(): String? {
+        val draft = clipboardBannerFlow.value ?: return null
+        val hash = clipboardBannerHash
+        clipboardBannerFlow.value = null
+        clipboardBannerHash = null
+        sharedDraft.value = draft
+        return hash
+    }
+
+    fun dismissClipboardBanner(): String? {
+        val hash = clipboardBannerHash
+        clipboardBannerFlow.value = null
+        clipboardBannerHash = null
+        return hash
     }
 
     fun dismissSharedDraft() { sharedDraft.value = null }
@@ -350,6 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleComplete(uid: String) { viewModelScope.launch { repo.toggleComplete(uid) } }
+    fun togglePin(uid: String) { viewModelScope.launch { repo.togglePin(uid) } }
     fun undoLastComplete() { viewModelScope.launch { repo.performUndo() } }
 
     suspend fun saveTaskDetail(uid: String, title: String, body: String, delta: TaskEditDelta): Result<TaskEntity> =

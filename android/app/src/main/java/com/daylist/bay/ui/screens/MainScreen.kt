@@ -35,6 +35,9 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
@@ -44,8 +47,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -83,6 +89,8 @@ fun MainScreen(
     onOpenSync: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleComplete: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
     onOpenDetail: (String) -> Unit,
     onToggleHistory: () -> Unit,
     onUndo: () -> Unit,
@@ -90,6 +98,8 @@ fun MainScreen(
     onIgnoreRecognizedDate: () -> Unit,
     onOpenTimedAdd: () -> Unit,
     onSubmitQuickAdd: () -> Unit,
+    onAcceptClipboard: () -> Unit,
+    onDismissClipboard: () -> Unit,
     onDismissFeedback: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -155,7 +165,7 @@ fun MainScreen(
                     Text(
                         text = state.syncStatus.message,
                         fontSize = 12.sp,
-                        color = if (state.syncStatus.isError) BayColors.Hot else Color(0xFF426477),
+                        color = if (state.syncStatus.isError) BayColors.Hot else BayColors.HeaderStatus,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -216,11 +226,12 @@ fun MainScreen(
                         Text(
                             text = "${state.headerWeekdayLabel}    ${state.grouped.visiblePendingCount} 项待办",
                             fontSize = 13.sp,
-                            color = Color(0xFF3A6173)
+                            color = BayColors.HeaderSub
                         )
                     }
 
                     AnimatedVisibility(visible = state.undoCandidate != null) {
+                        val undoLabel = state.undoCandidate?.label ?: "已完成"
                         Surface(
                             shape = RoundedCornerShape(11.dp),
                             color = BayColors.Accent,
@@ -230,7 +241,7 @@ fun MainScreen(
                                 .clickable(onClick = onUndo)
                         ) {
                             Text(
-                                text = "已完成  ·  撤销",
+                                text = "$undoLabel  ·  撤销",
                                 fontSize = 12.sp,
                                 color = Color.White,
                                 fontWeight = FontWeight.Medium,
@@ -254,8 +265,8 @@ fun MainScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFF0F6F9))
-                        .border(1.dp, Color(0xFFD1E3EA), RoundedCornerShape(12.dp))
+                        .background(BayColors.InputBg)
+                        .border(1.dp, BayColors.Border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -263,7 +274,7 @@ fun MainScreen(
                     Spacer(Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (state.searchQuery.isEmpty()) {
-                            Text("搜索标题或正文…", fontSize = 14.sp, color = Color(0xFF8EA5B1))
+                            Text("搜索…", fontSize = 14.sp, color = BayColors.Muted)
                         }
                         BasicTextField(
                             value = state.searchQuery,
@@ -303,7 +314,7 @@ fun MainScreen(
                             Text(
                                 text = label,
                                 fontSize = 12.sp,
-                                color = if (active) Color.White else Color(0xFF285868),
+                                color = if (active) Color.White else BayColors.ChipFg,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
@@ -346,10 +357,12 @@ fun MainScreen(
                                 key = { "srch_${it.uid}" },
                                 contentType = { "task" }
                             ) { row ->
-                                TaskRowItem(
+                                SwipeableTaskRow(
                                     row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
                                     onToggleComplete = onToggleComplete,
+                                    onTogglePin = onTogglePin,
+                                    onDeleteTask = onDeleteTask,
                                     onClick = onOpenDetail
                                 )
                             }
@@ -360,24 +373,12 @@ fun MainScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (state.allTasksCount > 0) "已隐藏未定时间的任务" else "还没有待办",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = BayColors.Ink
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (!state.syncStatus.isCloud) {
-                                    "可在下方快速输入，或点右上角云朵扫码配对实时同步"
-                                } else {
-                                    "在下方输入待办，支持「明天下午3点开组会」自动识别"
-                                },
-                                fontSize = 13.sp,
-                                color = BayColors.Muted
-                            )
-                        }
+                        Text(
+                            text = if (state.allTasksCount > 0) "已隐藏无日期任务" else "还没有待办",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = BayColors.Ink
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -394,10 +395,12 @@ fun MainScreen(
                                 key = { it.uid },
                                 contentType = { "task" }
                             ) { row ->
-                                TaskRowItem(
+                                SwipeableTaskRow(
                                     row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
                                     onToggleComplete = onToggleComplete,
+                                    onTogglePin = onTogglePin,
+                                    onDeleteTask = onDeleteTask,
                                     onClick = onOpenDetail
                                 )
                             }
@@ -413,10 +416,12 @@ fun MainScreen(
                                 key = { it.uid },
                                 contentType = { "task" }
                             ) { row ->
-                                TaskRowItem(
+                                SwipeableTaskRow(
                                     row = row,
                                     fontSizeSp = state.settings.fontSizeSp,
                                     onToggleComplete = onToggleComplete,
+                                    onTogglePin = onTogglePin,
+                                    onDeleteTask = onDeleteTask,
                                     onClick = onOpenDetail
                                 )
                             }
@@ -440,7 +445,7 @@ fun MainScreen(
                                             "▸  查看已完成   ${grouped.completed.size}"
                                         },
                                         fontSize = 13.sp,
-                                        color = Color(0xFF526F80),
+                                        color = BayColors.Muted,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
@@ -452,10 +457,12 @@ fun MainScreen(
                                     key = { "done_${it.uid}" },
                                     contentType = { "task" }
                                 ) { row ->
-                                    TaskRowItem(
+                                    SwipeableTaskRow(
                                         row = row,
                                         fontSizeSp = state.settings.fontSizeSp,
                                         onToggleComplete = onToggleComplete,
+                                        onTogglePin = onTogglePin,
+                                        onDeleteTask = onDeleteTask,
                                         onClick = onOpenDetail
                                     )
                                 }
@@ -474,12 +481,12 @@ fun MainScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = BayColors.Ink,
+                    color = BayColors.ToastBg,
                     shadowElevation = 2.dp
                 ) {
                     Text(
                         text = state.feedbackMessage.orEmpty(),
-                        color = Color.White,
+                        color = BayColors.ToastFg,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                     )
@@ -533,8 +540,61 @@ fun MainScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "忽略识别日期",
-                                tint = Color(0xFF365965),
+                                tint = BayColors.ChipFg,
                                 modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            val clipBanner = state.clipboardBanner
+            AnimatedVisibility(visible = clipBanner != null && rec == null) {
+                if (clipBanner != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BayColors.Card)
+                            .border(1.dp, BayColors.Border, RoundedCornerShape(10.dp))
+                            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "剪贴板：${clipBanner.title}",
+                            fontSize = 12.sp,
+                            color = BayColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(BayColors.Accent)
+                                .clickable(onClick = onAcceptClipboard)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "提取",
+                                fontSize = 12.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .clickable(onClick = onDismissClipboard),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "忽略剪贴板",
+                                tint = BayColors.Muted,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -566,9 +626,9 @@ fun MainScreen(
                         Box(modifier = Modifier.padding(vertical = 8.dp)) {
                             if (state.quickInput.isEmpty()) {
                                 Text(
-                                    text = "添加待办，如：明天下午3点开组会",
+                                    text = "添加待办…",
                                     fontSize = 14.sp,
-                                    color = Color(0xFF8CA3B0),
+                                    color = BayColors.Muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -638,6 +698,100 @@ private fun GroupHeader(title: String, count: Int) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableTaskRow(
+    row: TaskRowUi,
+    fontSizeSp: Int,
+    onToggleComplete: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onClick: (String) -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { target ->
+            when (target) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    onTogglePin(row.uid)
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    onDeleteTask(row.uid)
+                    true
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val dir = dismissState.dismissDirection
+            if (dir == SwipeToDismissBoxValue.Settled) {
+                Spacer(Modifier.fillMaxSize())
+            } else if (dir == SwipeToDismissBoxValue.StartToEnd) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BayColors.ChipBg)
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = BayColors.Accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (row.pinned) "取消置顶" else "置顶",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BayColors.Accent
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BayColors.DangerBg)
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = "删除",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BayColors.Hot
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = BayColors.Hot,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    ) {
+        TaskRowItem(
+            row = row,
+            fontSizeSp = fontSizeSp,
+            onToggleComplete = onToggleComplete,
+            onClick = onClick
+        )
+    }
+}
+
 @Composable
 private fun TaskRowItem(
     row: TaskRowUi,
@@ -649,15 +803,18 @@ private fun TaskRowItem(
     val borderColor = prioColor ?: BayColors.CircleBorder
     val fillColor = prioColor?.copy(alpha = 0.10f) ?: Color.Transparent
     val strokeDp = if (prioColor != null) 2.dp else 1.5.dp
+    val dividerColor = BayColors.Divider
+    val completedCheckBg = BayColors.CompletedCheckBg
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(BayColors.Bg)
             .clickable { onClick(row.uid) }
             .drawBehind {
                 val y = size.height - 0.8.dp.toPx() * 0.5f
                 drawLine(
-                    color = BayColors.Divider,
+                    color = dividerColor,
                     start = Offset(42.dp.toPx(), y),
                     end = Offset(size.width - 6.dp.toPx(), y),
                     strokeWidth = 0.8.dp.toPx()
@@ -674,7 +831,7 @@ private fun TaskRowItem(
                 .drawBehind {
                     val radius = 10.dp.toPx()
                     if (row.isCompleted) {
-                        drawCircle(color = BayColors.CompletedCheckBg, radius = radius)
+                        drawCircle(color = completedCheckBg, radius = radius)
                     } else {
                         if (fillColor != Color.Transparent) {
                             drawCircle(color = fillColor, radius = radius)
@@ -714,6 +871,32 @@ private fun TaskRowItem(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+
+        if (row.checklistBadge.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (row.isCompleted) BayColors.DisabledBg else BayColors.BadgeBg)
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = row.checklistBadge,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (row.isCompleted) BayColors.CompletedText else BayColors.BadgeFg,
+                    maxLines = 1
+                )
+            }
+        } else if (row.hasNote) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Outlined.Description,
+                contentDescription = null,
+                tint = (if (row.isCompleted) BayColors.CompletedText else BayColors.Muted).copy(alpha = 0.65f),
+                modifier = Modifier.size(13.dp)
+            )
+        }
 
         if (row.hasRepeat) {
             Spacer(Modifier.width(6.dp))

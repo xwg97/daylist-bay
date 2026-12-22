@@ -34,6 +34,7 @@ data class UserSettings(
     val foregroundPollSeconds: Int = 30,
     val widgetOpacityPercent: Int = 92,
     val fontSizeSp: Int = 15,
+    val themeMode: Int = 0, // 0=system, 1=light, 2=dark
     val lastSyncMillis: Long = 0L
 )
 
@@ -181,6 +182,7 @@ class PreferencesRepository(private val context: Context) {
             foregroundPollSeconds = p[FOREGROUND_POLL] ?: 30,
             widgetOpacityPercent = (p[WIDGET_OPACITY] ?: 92).coerceIn(60, 100),
             fontSizeSp = (p[FONT_SIZE] ?: 15).coerceIn(13, 19),
+            themeMode = (p[THEME_MODE] ?: 0).coerceIn(0, 2),
             lastSyncMillis = p[LAST_SYNC_MILLIS] ?: 0L
         )
     }
@@ -201,6 +203,7 @@ class PreferencesRepository(private val context: Context) {
             p[FOREGROUND_POLL] = updated.foregroundPollSeconds
             p[WIDGET_OPACITY] = updated.widgetOpacityPercent.coerceIn(60, 100)
             p[FONT_SIZE] = updated.fontSizeSp.coerceIn(13, 19)
+            p[THEME_MODE] = updated.themeMode.coerceIn(0, 2)
             p[LAST_SYNC_MILLIS] = updated.lastSyncMillis
         }
     }
@@ -250,6 +253,7 @@ class PreferencesRepository(private val context: Context) {
         private val FOREGROUND_POLL = intPreferencesKey("foreground_poll")
         private val WIDGET_OPACITY = intPreferencesKey("widget_opacity")
         private val FONT_SIZE = intPreferencesKey("font_size")
+        private val THEME_MODE = intPreferencesKey("theme_mode")
         private val LAST_SYNC_MILLIS = longPreferencesKey("last_sync_millis")
         private val SYNC_CURSOR = longPreferencesKey("sync_cursor")
         private val WEBDAV_ETAGS = stringPreferencesKey("webdav_etags")

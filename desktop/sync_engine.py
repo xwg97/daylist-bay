@@ -366,7 +366,7 @@ class SyncEngine:
                 self._emit_status(str(ex)[:64] or "同步异常", True)
                 return False
 
-    def _sync_relay(self) -> bool:
+    def _sync_relay(self, _depth: int = 0) -> bool:
         client = RelaySyncClient(self.config.server_url, self.config.access_token)
         data_key = b64u_decode(self.config.data_key_b64)
         changed = False
@@ -386,8 +386,8 @@ class SyncEngine:
                 )
                 if it.get("deleted") and rec.deleted_millis is None:
                     rec.deleted_millis = int(it.get("updated_at") or now_ms())
-                self.db.apply_remote(rec)
-                changed = True
+                if self.db.apply_remote(rec):
+                    changed = True
             self.db.sync_cursor = int(res.get("cursor", cursor))
             if not res.get("has_more"):
                 break
@@ -396,6 +396,7 @@ class SyncEngine:
         dirty = self.db.get_dirty()
         if dirty:
             had_conflicts = False
+            made_progress = False
             for offset in range(0, len(dirty), 200):
                 batch = []
                 for t in dirty[offset:offset + 200]:
@@ -410,10 +411,12 @@ class SyncEngine:
                         }
                     )
                 push_res = client.push(batch)
-                for acc in push_res.get("accepted") or []:
+                accepted = push_res.get("accepted") or []
+                for acc in accepted:
                     self.db.mark_synced(acc["item_id"], int(acc["version"]))
                 conflicts = push_res.get("conflicts") or []
                 had_conflicts |= bool(conflicts)
+                made_progress |= bool(accepted) or bool(conflicts)
                 for conf in conflicts:
                     if conf.get("ciphertext"):
                         dec = decrypt_task(
@@ -428,11 +431,11 @@ class SyncEngine:
                             base_version=int(conf["server_version"]),
                             dirty=False,
                         )
-                        self.db.apply_remote(rec)
-                        changed = True
-            # If conflicts spawned conflict copies, push them on the next pass
-            if had_conflicts:
-                self._sync_relay()
+                        if self.db.apply_remote(rec):
+                            changed = True
+            # If conflicts spawned copies or follow-up local edits raced during push, sync again
+            if (had_conflicts or (made_progress and self.db.get_dirty())) and _depth < 3:
+                changed = self._sync_relay(_depth + 1) or changed
         return changed
 
     def _ws_runner(self) -> None:

@@ -137,8 +137,22 @@ def recognize(raw,now=None,default=None,keep=True):
     except (ValueError,IndexError,OverflowError,TypeError):return warning('日期或时间无效，请修改')
 
 
-_PREFIX_RE = re.compile(r'^(?:【[^】]{1,12}】|\[[^\]]{1,12}\]|(?:通知|提醒|公告|转发|待办)\s*[：:])\s*')
+_PREFIX_RE = re.compile(r'^(?:【[^】]{1,12}】|\[[^\]]{1,12}\]|(?:通知|提醒|公告|转发|待办)\s*[：:]|@所有人\s*)\s*')
+_TITLE_LABEL_RE = re.compile(r'^(?:主题|标题|事项|会议|议题|活动)\s*[：:]\s*(.+)$')
+_DATE_LABEL_RE = re.compile(r'^(?:时间|会议时间|开始时间|截止(?:时间)?|日期)\s*[：:]')
+_SALUTATION_RE = re.compile(
+    r'^(?:@所有人|各位[\u4e00-\u9fa5]{0,4}|大家好|同学们|老师们|同事们|请查收|转发|通知|公告|紧急通知|会议通知|活动通知|温馨提示)[：:，,！!。\s]*$'
+)
 _CHECKLIST_RE = re.compile(r'^(\s*)(?:([-*])\s*\[([ xX])\]|([☐☑✓✔]))\s+(.*)$')
+
+
+def _strip_prefixes(line: str) -> str:
+    cur = line.strip()
+    while True:
+        nxt = _PREFIX_RE.sub('', cur).strip()
+        if nxt == cur:
+            return cur
+        cur = nxt
 
 
 def parse_shared_text(raw: str, now=None):
@@ -149,8 +163,15 @@ def parse_shared_text(raw: str, now=None):
     lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
     first_line = lines[0] if lines else text
 
-    # Prefer unambiguous match across full text; if multiple dates exist, pick first clean line match
+    # Prefer unambiguous match across full text; if multiple dates exist, prefer explicit date-labeled lines first
     match = recognize(text, now=now, keep=False)
+    if match is None or match.manual:
+        for ln in lines:
+            if _DATE_LABEL_RE.match(ln):
+                cand = recognize(ln, now=now, keep=False)
+                if cand is not None and not cand.manual:
+                    match = cand
+                    break
     if match is None or match.manual:
         for ln in lines:
             cand = recognize(ln, now=now, keep=False)
@@ -161,8 +182,24 @@ def parse_shared_text(raw: str, now=None):
     due = match.due if (match and not match.manual) else None
     hint = match.label if match else ''
 
-    # Build clean concise title from first meaningful line
-    base_title = _PREFIX_RE.sub('', first_line).strip() or first_line
+    # Smarter title selection: explicit labeled title line, else skip pure salutations/headers
+    base_title = ''
+    for ln in lines:
+        cleaned_ln = _strip_prefixes(ln)
+        tm = _TITLE_LABEL_RE.match(cleaned_ln)
+        if tm and len(tm.group(1).strip()) >= 2:
+            base_title = tm.group(1).strip()
+            break
+    if not base_title:
+        for ln in lines:
+            cleaned_ln = _strip_prefixes(ln)
+            if not cleaned_ln or _SALUTATION_RE.match(cleaned_ln):
+                continue
+            base_title = cleaned_ln
+            break
+    if not base_title:
+        base_title = _strip_prefixes(first_line) or first_line
+
     line_match = recognize(base_title, now=now, keep=False)
     if line_match and not line_match.manual and line_match.title and len(line_match.title) >= 2:
         clean_title = line_match.title

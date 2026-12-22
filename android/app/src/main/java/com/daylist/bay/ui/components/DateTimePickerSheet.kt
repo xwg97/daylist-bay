@@ -147,7 +147,7 @@ fun BayDateTimePickerContent(
                         }
                         val fg = when {
                             isSelected -> Color.White
-                            !inMonth -> Color(0xFF879DA9)
+                            !inMonth -> BayColors.OutMonth
                             isToday -> BayColors.Accent
                             else -> BayColors.Ink
                         }
@@ -203,7 +203,7 @@ fun BayDateTimePickerContent(
             }
         }
 
-        HorizontalDivider(color = Color(0xFFDFEBEF))
+        HorizontalDivider(color = BayColors.Divider)
 
         // Date-only toggle + hour : minute selectors
         Row(
@@ -224,7 +224,7 @@ fun BayDateTimePickerContent(
             // Hour selector
             Box {
                 Surface(
-                    color = if (dateOnly) Color(0xFFEDF3F5) else Color(0xFFD9EEF1),
+                    color = if (dateOnly) BayColors.DisabledBg else BayColors.TimeActiveBg,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
@@ -232,7 +232,7 @@ fun BayDateTimePickerContent(
                 ) {
                     Text(
                         text = if (dateOnly) "时  ▾" else "%02d  ▾".format(hour),
-                        color = if (dateOnly) Color(0xFF567584) else Color(0xFF105F72),
+                        color = if (dateOnly) BayColors.DisabledFg else BayColors.TimeActiveFg,
                         fontWeight = if (dateOnly) FontWeight.Normal else FontWeight.Bold,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
@@ -243,7 +243,7 @@ fun BayDateTimePickerContent(
                     onDismissRequest = { hourMenuOpen = false },
                     modifier = Modifier
                         .heightIn(max = 260.dp)
-                        .background(BayColors.Bg)
+                        .background(BayColors.Surface)
                 ) {
                     for (h in 0..23) {
                         DropdownMenuItem(
@@ -276,7 +276,7 @@ fun BayDateTimePickerContent(
             // Minute selector
             Box {
                 Surface(
-                    color = if (dateOnly) Color(0xFFEDF3F5) else Color(0xFFD9EEF1),
+                    color = if (dateOnly) BayColors.DisabledBg else BayColors.TimeActiveBg,
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
@@ -284,7 +284,7 @@ fun BayDateTimePickerContent(
                 ) {
                     Text(
                         text = if (dateOnly) "分  ▾" else "%02d  ▾".format(minute),
-                        color = if (dateOnly) Color(0xFF567584) else Color(0xFF105F72),
+                        color = if (dateOnly) BayColors.DisabledFg else BayColors.TimeActiveFg,
                         fontWeight = if (dateOnly) FontWeight.Normal else FontWeight.Bold,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
@@ -295,7 +295,7 @@ fun BayDateTimePickerContent(
                     onDismissRequest = { minuteMenuOpen = false },
                     modifier = Modifier
                         .heightIn(max = 260.dp)
-                        .background(BayColors.Bg)
+                        .background(BayColors.Surface)
                 ) {
                     for (m in 0..59) {
                         DropdownMenuItem(
@@ -419,15 +419,18 @@ fun TimedAddDialog(
                             hintError = false
                         }
                     },
-                    placeholder = { Text("输入待办内容，如：明天下午3点开组会", fontSize = 14.sp) },
+                    placeholder = { Text("输入待办内容…", fontSize = 14.sp) },
                     minLines = 2,
                     maxLines = 3,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = BayColors.Accent,
                         unfocusedBorderColor = BayColors.Border,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
+                        focusedContainerColor = BayColors.Surface,
+                        unfocusedContainerColor = BayColors.Surface,
+                        focusedTextColor = BayColors.Ink,
+                        unfocusedTextColor = BayColors.Ink,
+                        cursorColor = BayColors.Accent
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -467,7 +470,7 @@ fun TimedAddDialog(
                         DropdownMenu(
                             expanded = freqMenuOpen,
                             onDismissRequest = { freqMenuOpen = false },
-                            modifier = Modifier.background(BayColors.Bg)
+                            modifier = Modifier.background(BayColors.Surface)
                         ) {
                             freqLabels.forEachIndexed { i, label ->
                                 DropdownMenuItem(
@@ -546,14 +549,14 @@ fun BayPillButton(
     onClick: () -> Unit
 ) {
     val bg = when {
-        !enabled -> Color(0xFFEDF3F5)
+        !enabled -> BayColors.DisabledBg
         selected -> BayColors.Accent
         else -> BayColors.ChipBg
     }
     val fg = when {
-        !enabled -> Color(0xFF7B939E)
+        !enabled -> BayColors.DisabledFg
         selected -> Color.White
-        else -> Color(0xFF215B69)
+        else -> BayColors.ChipFg
     }
     Box(
         modifier = modifier

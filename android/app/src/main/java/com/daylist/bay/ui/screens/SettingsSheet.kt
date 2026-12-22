@@ -88,23 +88,12 @@ fun SettingsSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "日笺设置",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = BayColors.Ink
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "仅此手机",
-                    fontSize = 12.sp,
-                    color = BayColors.Muted
-                )
-            }
+            Text(
+                text = "日笺设置",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = BayColors.Ink
+            )
 
             Spacer(Modifier.height(14.dp))
 
@@ -160,20 +149,17 @@ private fun ListSettingsSection(
 ) {
     SettingToggleRow(
         title = "单列本周事项",
-        hint = "本周从周一到周日，其他待办归入未完成",
         checked = settings.groupByWeek,
         onCheckedChange = { checked -> onUpdate { it.copy(groupByWeek = checked) } }
     )
     SettingDropdownRow(
         title = "排序方式",
-        hint = "置顶项始终排在组内最前",
         options = listOf(0 to "时间从早到晚", 1 to "时间从晚到早", 2 to "按标题排序"),
         selectedValue = settings.sortOrder,
         onSelect = { order -> onUpdate { it.copy(sortOrder = order) } }
     )
     SettingToggleRow(
-        title = "隐藏未定时间的任务",
-        hint = "只影响显示，不会删除任务或停止同步",
+        title = "隐藏无日期任务",
         checked = settings.hideUndated,
         onCheckedChange = { checked -> onUpdate { it.copy(hideUndated = checked) } }
     )
@@ -189,13 +175,11 @@ private fun ReminderAndOriginOsSection(
 ) {
     SettingToggleRow(
         title = "提醒声音",
-        hint = "关闭声音后仍显示横幅与锁屏通知",
         checked = settings.soundEnabled,
         onCheckedChange = { checked -> onUpdate { it.copy(soundEnabled = checked) } }
     )
     SettingDropdownRow(
-        title = "默认提前提醒",
-        hint = "用于未单独设置提前量的定时任务",
+        title = "提前提醒",
         options = listOf(
             0 to "到点提醒",
             5 to "提前 5 分钟",
@@ -209,7 +193,6 @@ private fun ReminderAndOriginOsSection(
     )
     SettingDropdownRow(
         title = "稍后提醒",
-        hint = "点击通知栏“稍后提醒”按钮后的延迟",
         options = listOf(
             5 to "5 分钟",
             10 to "10 分钟",
@@ -233,7 +216,7 @@ private fun ReminderAndOriginOsSection(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = BayColors.InputBg,
+        color = BayColors.Card,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -241,15 +224,15 @@ private fun ReminderAndOriginOsSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "OriginOS 7 锁屏提醒防延迟体检",
+                text = "提醒保活",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = BayColors.Ink
             )
             CheckItemRow(
-                label = "通知与锁屏显示权限",
+                label = "通知权限",
                 ok = hasNotifPerm,
-                actionLabel = if (hasNotifPerm) "通知设置" else "去开启",
+                actionLabel = if (hasNotifPerm) "设置" else "开启",
                 onAction = {
                     if (!hasNotifPerm) {
                         onRequestNotificationPermission()
@@ -262,9 +245,9 @@ private fun ReminderAndOriginOsSection(
                 }
             )
             CheckItemRow(
-                label = "精准闹钟权限（到点唤醒）",
+                label = "精准闹钟",
                 ok = hasExactAlarm,
-                actionLabel = if (hasExactAlarm) "已允许" else "去授权",
+                actionLabel = if (hasExactAlarm) "已允许" else "授权",
                 onAction = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
@@ -275,9 +258,9 @@ private fun ReminderAndOriginOsSection(
                 }
             )
             CheckItemRow(
-                label = "后台高耗电 / 电池不优化",
+                label = "电池不优化",
                 ok = ignoringBattery,
-                actionLabel = if (ignoringBattery) "已放行" else "去放行",
+                actionLabel = if (ignoringBattery) "已放行" else "放行",
                 onAction = {
                     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                         data = Uri.parse("package:${context.packageName}")
@@ -285,14 +268,8 @@ private fun ReminderAndOriginOsSection(
                     runCatching { context.startActivity(intent) }
                 }
             )
-            Text(
-                text = "vivo 手机建议在「应用详情 → 权限与耗电」中允许“自启动”和“允许后台高耗电”，并在通知管理中打开“锁屏通知”。",
-                fontSize = 12.sp,
-                color = BayColors.Muted,
-                lineHeight = 17.sp
-            )
             BayPillButton(
-                text = "打开本应用系统详情页",
+                text = "应用详情",
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -315,9 +292,14 @@ private fun AppearanceAndSyncSection(
     onExportIcs: () -> Unit,
     onImportJson: () -> Unit
 ) {
+    SettingDropdownRow(
+        title = "外观主题",
+        options = listOf(0 to "跟随系统", 1 to "浅色海湾", 2 to "深海夜色"),
+        selectedValue = settings.themeMode,
+        onSelect = { mode -> onUpdate { it.copy(themeMode = mode) } }
+    )
     SettingSliderRow(
         title = "列表字号",
-        hint = "调整任务标题和时间的大小",
         valueText = "${settings.fontSizeSp} sp",
         value = settings.fontSizeSp.toFloat(),
         range = 13f..19f,
@@ -325,8 +307,7 @@ private fun AppearanceAndSyncSection(
         onValueChangeFinished = { v -> onUpdate { it.copy(fontSizeSp = v.roundToInt()) } }
     )
     SettingSliderRow(
-        title = "桌面小组件不透明度",
-        hint = "降低后可透出手机桌面壁纸，调整后立即生效",
+        title = "小组件不透明度",
         valueText = "${settings.widgetOpacityPercent}%",
         value = settings.widgetOpacityPercent.toFloat(),
         range = 60f..100f,
@@ -335,7 +316,6 @@ private fun AppearanceAndSyncSection(
     )
     SettingDropdownRow(
         title = "前台自动刷新",
-        hint = "打开日笺时的自动同步间隔",
         options = listOf(
             15 to "15 秒",
             30 to "30 秒",
@@ -348,7 +328,6 @@ private fun AppearanceAndSyncSection(
     )
     SettingDropdownRow(
         title = "后台定时同步",
-        hint = "桌面小组件和锁屏提醒的后台周期同步",
         options = listOf(
             15 to "每 15 分钟",
             30 to "每 30 分钟",
@@ -361,7 +340,7 @@ private fun AppearanceAndSyncSection(
     Spacer(Modifier.height(14.dp))
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFF3F8FA),
+        color = BayColors.Card,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -369,15 +348,10 @@ private fun AppearanceAndSyncSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "数据备份与回收站",
+                text = "备份与回收站",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = BayColors.Ink
-            )
-            Text(
-                text = "支持一键恢复误删事项，以及无损导出 JSON / 通用日历 (.ics)。",
-                fontSize = 12.sp,
-                color = BayColors.Muted
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -399,12 +373,12 @@ private fun AppearanceAndSyncSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BayPillButton(
-                    text = "导出日历 (.ics)",
+                    text = "导出 .ics",
                     onClick = onExportIcs,
                     modifier = Modifier.weight(1f)
                 )
                 BayPillButton(
-                    text = "导入 JSON 恢复",
+                    text = "导入 JSON",
                     onClick = onImportJson,
                     modifier = Modifier.weight(1f)
                 )
@@ -438,21 +412,22 @@ private fun CheckItemRow(
 @Composable
 private fun SettingToggleRow(
     title: String,
-    hint: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, color = BayColors.Ink, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(hint, fontSize = 12.sp, color = BayColors.Muted)
-        }
+        Text(
+            title,
+            fontSize = 15.sp,
+            color = BayColors.Ink,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
@@ -461,18 +436,17 @@ private fun SettingToggleRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = BayColors.Accent,
                 uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = Color(0xFFBCCCD1),
+                uncheckedTrackColor = BayColors.SwitchOff,
                 uncheckedBorderColor = Color.Transparent
             )
         )
     }
-    HorizontalDivider(color = Color(0xFFE4EDF0))
+    HorizontalDivider(color = BayColors.Divider)
 }
 
 @Composable
 private fun <T> SettingDropdownRow(
     title: String,
-    hint: String,
     options: List<Pair<T, String>>,
     selectedValue: T,
     onSelect: (T) -> Unit
@@ -482,14 +456,16 @@ private fun <T> SettingDropdownRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, color = BayColors.Ink, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(hint, fontSize = 12.sp, color = BayColors.Muted)
-        }
+        Text(
+            title,
+            fontSize = 15.sp,
+            color = BayColors.Ink,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
         Spacer(Modifier.width(10.dp))
         Box {
             Box(
@@ -509,7 +485,7 @@ private fun <T> SettingDropdownRow(
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                modifier = Modifier.background(BayColors.Bg)
+                modifier = Modifier.background(BayColors.Surface)
             ) {
                 options.forEach { (value, label) ->
                     DropdownMenuItem(
@@ -523,13 +499,12 @@ private fun <T> SettingDropdownRow(
             }
         }
     }
-    HorizontalDivider(color = Color(0xFFE4EDF0))
+    HorizontalDivider(color = BayColors.Divider)
 }
 
 @Composable
 private fun SettingSliderRow(
     title: String,
-    hint: String,
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
@@ -547,7 +522,6 @@ private fun SettingSliderRow(
             Spacer(Modifier.weight(1f))
             Text(valueText, fontSize = 13.sp, color = BayColors.Accent, fontWeight = FontWeight.Bold)
         }
-        Text(hint, fontSize = 12.sp, color = BayColors.Muted)
         Slider(
             value = sliderVal,
             onValueChange = { sliderVal = it },
@@ -556,10 +530,10 @@ private fun SettingSliderRow(
             steps = steps,
             colors = SliderDefaults.colors(
                 thumbColor = BayColors.Accent,
-                activeTrackColor = Color(0xFF42949D),
-                inactiveTrackColor = Color(0xFFD6E5EB)
+                activeTrackColor = BayColors.SliderActive,
+                inactiveTrackColor = BayColors.SliderInactive
             )
         )
     }
-    HorizontalDivider(color = Color(0xFFE4EDF0))
+    HorizontalDivider(color = BayColors.Divider)
 }

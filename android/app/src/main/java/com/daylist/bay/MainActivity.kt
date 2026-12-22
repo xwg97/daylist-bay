@@ -1,10 +1,16 @@
 package com.daylist.bay
 
 import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.view.DragEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -12,6 +18,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -32,6 +40,7 @@ import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+    private var pendingClipboardImport = false
 
     private val requestNotifLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -106,10 +115,30 @@ class MainActivity : ComponentActivity() {
         )
 
         handleLaunchIntent(intent)
+        attachDragDropListener()
+        registerClipboardShortcut()
         maybeRequestNotificationsOnce()
 
         setContent {
-            DayListBayTheme {
+            val settings by viewModel.settingsFlow.collectAsState()
+            val isDark = when (settings.themeMode) {
+                1 -> false
+                2 -> true
+                else -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(isDark) {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            DayListBayTheme(darkTheme = isDark) {
                 val state by viewModel.uiState.collectAsState()
                 val allTasks by viewModel.allTasks.collectAsState()
                 val deletedTasks by viewModel.deletedTasks.collectAsState()
@@ -123,6 +152,8 @@ class MainActivity : ComponentActivity() {
                     onOpenSync = viewModel::openSyncSheet,
                     onOpenSettings = viewModel::openSettings,
                     onToggleComplete = viewModel::toggleComplete,
+                    onTogglePin = viewModel::togglePin,
+                    onDeleteTask = viewModel::deleteTask,
                     onOpenDetail = viewModel::openTaskDetail,
                     onToggleHistory = viewModel::toggleHistory,
                     onUndo = viewModel::undoLastComplete,
@@ -130,6 +161,12 @@ class MainActivity : ComponentActivity() {
                     onIgnoreRecognizedDate = viewModel::ignoreRecognizedDate,
                     onOpenTimedAdd = viewModel::openTimedAdd,
                     onSubmitQuickAdd = viewModel::submitQuickAdd,
+                    onAcceptClipboard = {
+                        viewModel.acceptClipboardBanner()?.let { persistLastClipHash(it) }
+                    },
+                    onDismissClipboard = {
+                        viewModel.dismissClipboardBanner()?.let { persistLastClipHash(it) }
+                    },
                     onDismissFeedback = viewModel::dismissFeedback
                 )
 
@@ -227,15 +264,128 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            handleClipboardOnFocus()
+        }
+    }
+
+    private fun uiOncePrefs() = getSharedPreferences("daylist_ui_once", MODE_PRIVATE)
+
+    private fun persistLastClipHash(hash: String) {
+        uiOncePrefs().edit().putString("last_clip_hash", hash).apply()
+    }
+
+    private fun handleClipboardOnFocus() {
+        val cm = getSystemService(ClipboardManager::class.java) ?: return
+        val text = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+
+        if (pendingClipboardImport) {
+            pendingClipboardImport = false
+            if (text.isNotBlank()) {
+                persistLastClipHash("${text.length}_${text.hashCode()}")
+                viewModel.receiveSharedText(text)
+            } else {
+                Toast.makeText(this, "剪贴板里还没有文字", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        if (text.length in 4..1500) {
+            val hash = "${text.length}_${text.hashCode()}"
+            if (uiOncePrefs().getString("last_clip_hash", null) != hash) {
+                viewModel.offerClipboardText(text, hash)
+            }
+        }
+    }
+
+    private fun registerClipboardShortcut() {
+        runCatching {
+            val sm = getSystemService(ShortcutManager::class.java) ?: return
+            val shortcutIntent = Intent(this, MainActivity::class.java).apply {
+                action = ACTION_IMPORT_CLIPBOARD
+            }
+            val info = ShortcutInfo.Builder(this, "clipboard_import")
+                .setShortLabel("剪贴板建待办")
+                .setLongLabel("从剪贴板新建待办")
+                .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setIntent(shortcutIntent)
+                .build()
+            sm.dynamicShortcuts = listOf(info)
+        }
+    }
+
+    private fun attachDragDropListener() {
+        window.decorView.setOnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> {
+                    val desc = event.clipDescription
+                    desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true ||
+                        desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true
+                }
+                DragEvent.ACTION_DROP -> {
+                    val clip = event.clipData ?: return@setOnDragListener false
+                    val parts = buildList {
+                        for (i in 0 until clip.itemCount) {
+                            val txt = clip.getItemAt(i)?.coerceToText(this@MainActivity)?.toString()?.trim()
+                            if (!txt.isNullOrBlank()) add(txt)
+                        }
+                    }
+                    val dropped = parts.joinToString("\n")
+                    if (dropped.isNotBlank()) {
+                        viewModel.receiveSharedText(dropped)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                DragEvent.ACTION_DRAG_ENDED -> true
+                else -> true
+            }
+        }
+    }
+
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!shared.isNullOrBlank()) {
-                viewModel.receiveSharedText(shared)
+            val subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.trim().orEmpty()
+            var shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            if (shared.isEmpty()) {
+                shared = intent.clipData?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+            }
+            val merged = when {
+                subject.isNotEmpty() && shared.isNotEmpty() && !shared.contains(subject) -> "$subject\n$shared"
+                shared.isNotEmpty() -> shared
+                else -> subject
+            }
+            if (merged.isNotBlank()) {
+                viewModel.receiveSharedText(merged)
                 intent.removeExtra(Intent.EXTRA_TEXT)
+                intent.removeExtra(Intent.EXTRA_SUBJECT)
+                intent.clipData = null
                 return
             }
+        }
+        if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+            val selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
+            if (selected.isNotBlank()) {
+                viewModel.receiveSharedText(selected)
+                intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
+                return
+            }
+        }
+        if (intent.action == ACTION_IMPORT_CLIPBOARD) {
+            pendingClipboardImport = true
+            intent.action = Intent.ACTION_MAIN
+            if (hasWindowFocus()) {
+                window.decorView.post { handleClipboardOnFocus() }
+            }
+            return
         }
         val openUid = intent.getStringExtra(EXTRA_OPEN_TASK_UID)
         if (!openUid.isNullOrBlank()) {
@@ -272,5 +422,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_TASK_UID = "com.daylist.bay.EXTRA_OPEN_TASK_UID"
         const val EXTRA_FOCUS_QUICK_ADD = "com.daylist.bay.EXTRA_FOCUS_QUICK_ADD"
+        const val ACTION_IMPORT_CLIPBOARD = "com.daylist.bay.ACTION_IMPORT_CLIPBOARD"
     }
 }

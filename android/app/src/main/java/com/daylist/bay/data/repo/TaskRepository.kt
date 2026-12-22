@@ -40,7 +40,8 @@ data class SyncStatus(
 
 data class UndoCandidate(
     val uid: String,
-    val previous: TaskEntity
+    val previous: TaskEntity,
+    val label: String = "已完成"
 )
 
 sealed interface DueEdit {
@@ -311,7 +312,7 @@ class TaskRepository(
         }
     }
 
-    private suspend fun syncRelayInternal(cfg: SyncConfig) {
+    private suspend fun syncRelayInternal(cfg: SyncConfig, depth: Int = 0) {
         val client = RelaySyncClient(cfg.serverUrl, cfg.accessToken)
         val dataKey = E2eeCrypto.b64uDecode(cfg.dataKeyB64)
 
@@ -340,6 +341,7 @@ class TaskRepository(
         val dirty = dao.getDirty()
         if (dirty.isNotEmpty()) {
             var hadConflicts = false
+            var madeProgress = false
             for (chunk in dirty.chunked(200)) {
                 val arr = JSONArray()
                 for (t in chunk) {
@@ -357,9 +359,12 @@ class TaskRepository(
                 val pushRes = client.push(arr)
                 for (acc in pushRes.accepted) {
                     dao.markSynced(acc.itemId, acc.version)
+                    dao.advanceBaseVersion(acc.itemId, acc.version)
                 }
+                if (pushRes.accepted.isNotEmpty()) madeProgress = true
                 if (pushRes.conflicts.isNotEmpty()) {
                     hadConflicts = true
+                    madeProgress = true
                     for (conf in pushRes.conflicts) {
                         if (conf.ciphertext.isNotBlank()) {
                             val dec = E2eeCrypto.decryptTask(dataKey, conf.itemId, conf.serverVersion, conf.ciphertext)
@@ -374,9 +379,9 @@ class TaskRepository(
                     }
                 }
             }
-            if (hadConflicts) {
-                // Second pass pushes any newly generated conflict copies
-                syncRelayInternal(cfg)
+            if ((hadConflicts || (madeProgress && dao.getDirty().isNotEmpty())) && depth < 3) {
+                // Next pass pushes conflict copies or follow-up edits made while pushing
+                syncRelayInternal(cfg, depth + 1)
             }
         }
     }
@@ -405,19 +410,45 @@ class TaskRepository(
 
     private suspend fun applyRemoteWithConflictPreserve(remote: TaskEntity) {
         val local = dao.getByUid(remote.uid)
-        if (local != null && local.dirty && !local.isDeleted && !remote.isDeleted) {
-            if (local.summary != remote.summary || local.description != remote.description) {
-                val copy = local.copy(
-                    uid = UUID.randomUUID().toString(),
-                    summary = "${local.summary}（冲突副本）",
-                    version = 1L,
-                    baseVersion = 0L,
-                    dirty = true,
-                    updatedAtMillis = System.currentTimeMillis(),
-                    deviceId = prefs.deviceId()
-                )
-                dao.upsert(copy)
-                _feedback.value = "检测到并发编辑，已保留冲突副本"
+        val myDev = prefs.deviceId()
+        if (local != null) {
+            // 1. Ignore stale or already-applied version (e.g. pull echo of our own earlier push)
+            if (remote.version <= local.baseVersion) return
+            if (local.dirty) {
+                // 2. Echo of our own earlier edit while a newer local edit is pending
+                if (remote.deviceId == myDev && remote.version < local.version) {
+                    if (remote.version > local.baseVersion) {
+                        dao.upsert(local.copy(baseVersion = remote.version))
+                    }
+                    return
+                }
+                // 3. Exact same version & content from ourselves -> just clear dirty
+                if (
+                    remote.deviceId == myDev &&
+                    remote.version == local.version &&
+                    local.summary == remote.summary &&
+                    local.description == remote.description &&
+                    local.isDeleted == remote.isDeleted
+                ) {
+                    dao.upsert(local.copy(baseVersion = remote.version, dirty = false))
+                    return
+                }
+                // 4. Genuine concurrent edit from another device -> preserve conflict copy
+                if (!local.isDeleted && !remote.isDeleted &&
+                    (local.summary != remote.summary || local.description != remote.description)
+                ) {
+                    val copy = local.copy(
+                        uid = UUID.randomUUID().toString(),
+                        summary = "${local.summary}（冲突副本）",
+                        version = 1L,
+                        baseVersion = 0L,
+                        dirty = true,
+                        updatedAtMillis = System.currentTimeMillis(),
+                        deviceId = myDev
+                    )
+                    dao.upsert(copy)
+                    _feedback.value = "检测到并发编辑，已保留冲突副本"
+                }
             }
         }
         if (remote.isCompleted || remote.isDeleted) {
@@ -634,10 +665,26 @@ class TaskRepository(
         Result.success(updated)
     }
 
+    suspend fun togglePin(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cur = dao.getByUid(uid) ?: return@withContext Result.failure(IllegalStateException("事项不存在"))
+        val now = System.currentTimeMillis()
+        val updated = cur.copy(
+            pinned = !cur.pinned,
+            version = maxOf(cur.version, cur.baseVersion) + 1L,
+            dirty = true,
+            updatedAtMillis = now,
+            deviceId = prefs.deviceId()
+        )
+        dao.upsert(updated)
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(Unit)
+    }
+
     suspend fun deleteTask(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
         val cur = dao.getByUid(uid) ?: return@withContext Result.success(Unit)
-        if (_undoCandidate.value?.uid == uid) clearUndo()
         reminders.cancelTaskNotificationsAndAlarms(uid)
+        startUndoWindow(cur, label = "已删除")
         val now = System.currentTimeMillis()
         dao.upsert(
             cur.copy(
@@ -776,9 +823,9 @@ class TaskRepository(
         }
     }
 
-    private fun startUndoWindow(previous: TaskEntity) {
+    private fun startUndoWindow(previous: TaskEntity, label: String = "已完成") {
         undoTimerJob?.cancel()
-        _undoCandidate.value = UndoCandidate(uid = previous.uid, previous = previous)
+        _undoCandidate.value = UndoCandidate(uid = previous.uid, previous = previous, label = label)
         undoTimerJob = scope.launch {
             delay(6500L)
             _undoCandidate.value = null

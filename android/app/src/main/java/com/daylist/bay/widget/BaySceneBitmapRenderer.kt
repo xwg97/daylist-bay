@@ -13,12 +13,12 @@ import android.graphics.Shader
 import kotlin.random.Random
 
 /**
- * Renders the Bay Sunrise header artwork onto a Bitmap for the Glance desktop widget.
- * Sun and sailboat are positioned clear of top-right action buttons, and the bottom edge
+ * Renders the Bay Sunrise or Moonlit Harbor header artwork onto a Bitmap for the Glance widget.
+ * Sun/moon and sailboat are positioned clear of top-right action buttons, and the bottom edge
  * fades smoothly to full transparency so no seam appears on translucent cards.
  */
 object BaySceneBitmapRenderer {
-    fun renderHeader(widthPx: Int, heightPx: Int, opacityPercent: Int): Bitmap {
+    fun renderHeader(widthPx: Int, heightPx: Int, opacityPercent: Int, dark: Boolean = false): Bitmap {
         val w = widthPx.coerceIn(240, 1100)
         val h = heightPx.coerceIn(96, 360)
         val alpha = ((opacityPercent.coerceIn(60, 100) / 100f) * 255f).toInt().coerceIn(150, 255)
@@ -32,39 +32,75 @@ object BaySceneBitmapRenderer {
         fun y(v: Float) = v * sy
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        // Sky gradient
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
-            intArrayOf(
-                withAlpha(0xC9E8F2),
-                withAlpha(0xF0F7F5),
-                withAlpha(0xFFEACA),
-                withAlpha(0xFBFDFE)
-            ),
-            floatArrayOf(0f, 0.45f, 0.70f, 1f),
-            Shader.TileMode.CLAMP
-        )
+
+        if (!dark) {
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    withAlpha(0xC9E8F2),
+                    withAlpha(0xF0F7F5),
+                    withAlpha(0xFFEACA),
+                    withAlpha(0xFBFDFE)
+                ),
+                floatArrayOf(0f, 0.45f, 0.70f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    withAlpha(0x0A1622),
+                    withAlpha(0x132638),
+                    withAlpha(0x1B3548),
+                    withAlpha(0x0F1B24)
+                ),
+                floatArrayOf(0f, 0.45f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         paint.shader = null
 
-        // Sun glow & disc shifted left so top-right refresh / '+' buttons never overlap it
-        val sunX = x(228f)
-        val sunY = y(74f)
-        val glowR = 54f * minOf(sx, sy).coerceAtLeast(sy * 0.88f)
-        paint.shader = RadialGradient(
-            sunX, sunY, glowR,
-            Color.argb(alpha, 0xFF, 0xF2, 0xC6),
-            Color.argb(0, 0xFF, 0xE7, 0xB7),
-            Shader.TileMode.CLAMP
-        )
-        c.drawCircle(sunX, sunY, glowR, paint)
-        paint.shader = null
-        paint.color = withAlpha(0xFFB476)
-        c.drawCircle(sunX, sunY, 16f * minOf(sx, sy).coerceAtLeast(sy * 0.88f), paint)
-
         val rng = Random(71)
+        if (dark) {
+            for (i in 0 until 16) {
+                val stx = rng.nextInt(130, 360).toFloat()
+                val sty = rng.nextInt(10, 68).toFloat()
+                val r = (0.6f + rng.nextFloat() * 0.7f) * minOf(sx, sy).coerceAtLeast(sy * 0.85f)
+                paint.color = Color.argb((alpha * (0.3f + rng.nextFloat() * 0.45f)).toInt(), 225, 240, 250)
+                c.drawCircle(x(stx), y(sty), r, paint)
+            }
+        }
+
+        // Sun / Moon shifted left so top-right refresh / '+' buttons never overlap it
+        val orbX = x(228f)
+        val orbY = y(74f)
+        val glowR = 54f * minOf(sx, sy).coerceAtLeast(sy * 0.88f)
+        if (!dark) {
+            paint.shader = RadialGradient(
+                orbX, orbY, glowR,
+                Color.argb(alpha, 0xFF, 0xF2, 0xC6),
+                Color.argb(0, 0xFF, 0xE7, 0xB7),
+                Shader.TileMode.CLAMP
+            )
+            c.drawCircle(orbX, orbY, glowR, paint)
+            paint.shader = null
+            paint.color = withAlpha(0xFFB476)
+            c.drawCircle(orbX, orbY, 16f * minOf(sx, sy).coerceAtLeast(sy * 0.88f), paint)
+        } else {
+            paint.shader = RadialGradient(
+                orbX, orbY, glowR,
+                Color.argb((alpha * 0.34f).toInt(), 0xDD, 0xF0, 0xFA),
+                Color.argb(0, 0xDD, 0xF0, 0xFA),
+                Shader.TileMode.CLAMP
+            )
+            c.drawCircle(orbX, orbY, glowR, paint)
+            paint.shader = null
+            paint.color = withAlpha(0xEAF4FA)
+            c.drawCircle(orbX, orbY, 14.5f * minOf(sx, sy).coerceAtLeast(sy * 0.88f), paint)
+        }
+
         fun drawRidge(nodes: List<Pair<Float, Float>>, baseY: Float, color: Int) {
             val path = Path()
             path.moveTo(x(nodes.first().first), y(baseY))
@@ -93,7 +129,7 @@ object BaySceneBitmapRenderer {
                 304f to 84f, 332f to 70f, 344f to 73f, 372f to 55f
             ),
             109f,
-            withAlpha(0xB4D3D6)
+            withAlpha(if (dark) 0x1E3A4A else 0xB4D3D6)
         )
         drawRidge(
             listOf(
@@ -102,23 +138,34 @@ object BaySceneBitmapRenderer {
                 330f to 91f, 372f to 70f
             ),
             108f,
-            withAlpha(0x81B8C4)
+            withAlpha(if (dark) 0x183040 else 0x81B8C4)
         )
 
-        // Water
-        paint.shader = LinearGradient(
-            0f, y(104f), 0f, h.toFloat(),
-            intArrayOf(withAlpha(0x7CBCCA), withAlpha(0xB4DADE), withAlpha(0xFBFDFE)),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = if (!dark) {
+            LinearGradient(
+                0f, y(104f), 0f, h.toFloat(),
+                intArrayOf(withAlpha(0x7CBCCA), withAlpha(0xB4DADE), withAlpha(0xFBFDFE)),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            LinearGradient(
+                0f, y(104f), 0f, h.toFloat(),
+                intArrayOf(withAlpha(0x153042), withAlpha(0x122634), withAlpha(0x0F1B24)),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
         c.drawRect(0f, y(104f), w.toFloat(), h.toFloat(), paint)
         paint.shader = null
 
-        // Sun reflection lines aligned under shifted sun
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
-        paint.color = Color.argb((alpha * 0.9f).toInt(), 0xFF, 0xF2, 0xCB)
+        paint.color = if (!dark) {
+            Color.argb((alpha * 0.9f).toInt(), 0xFF, 0xF2, 0xCB)
+        } else {
+            Color.argb((alpha * 0.55f).toInt(), 0xCF, 0xE8, 0xF2)
+        }
         paint.strokeWidth = 1.4f * sy
         for (i in 0 until 12) {
             val ry = 106f + i * 2.1f
@@ -128,25 +175,24 @@ object BaySceneBitmapRenderer {
         }
         paint.style = Paint.Style.FILL
 
-        // Headlands
         drawRidge(
             listOf(289f to 110f, 310f to 104f, 321f to 102f, 337f to 93f, 352f to 92f, 372f to 80f),
             111f,
-            withAlpha(0x387E90)
+            withAlpha(if (dark) 0x112534 else 0x387E90)
         )
         drawRidge(
             listOf(312f to 115f, 326f to 110f, 341f to 108f, 361f to 98f, 372f to 97f),
             116f,
-            withAlpha(0x20586C)
+            withAlpha(if (dark) 0x0B1A26 else 0x20586C)
         )
 
-        // Left mist for date text contrast
+        val washRgb = if (dark) 0x0F1B24 else 0xEFF8FB
         paint.shader = LinearGradient(
             0f, 0f, x(182f), 0f,
             intArrayOf(
-                withAlpha(0xEFF8FB),
-                Color.argb((alpha * 0.88f).toInt(), 0xEF, 0xF8, 0xFB),
-                Color.argb(0, 0xEF, 0xF8, 0xFB)
+                withAlpha(washRgb),
+                Color.argb((alpha * 0.88f).toInt(), Color.red(washRgb), Color.green(washRgb), Color.blue(washRgb)),
+                Color.argb(0, Color.red(washRgb), Color.green(washRgb), Color.blue(washRgb))
             ),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP
@@ -154,7 +200,6 @@ object BaySceneBitmapRenderer {
         c.drawRect(0f, 0f, x(182f), h.toFloat(), paint)
         paint.shader = null
 
-        // Sailboat shifted cleanly into center-right bay
         fun drawPoly(color: Int, vararg pts: Pair<Float, Float>) {
             val p = Path()
             p.moveTo(x(pts[0].first), y(pts[0].second))
@@ -163,11 +208,10 @@ object BaySceneBitmapRenderer {
             paint.color = color
             c.drawPath(p, paint)
         }
-        drawPoly(withAlpha(0xFFFFFF), 186f to 88f, 186f to 117f, 173f to 117f)
-        drawPoly(withAlpha(0xFFFDF0), 188f to 94f, 188f to 117f, 198f to 117f)
-        drawPoly(withAlpha(0x24566C), 170f to 119f, 201f to 119f, 196f to 123f, 176f to 123f)
+        drawPoly(withAlpha(if (dark) 0xB9D5E0 else 0xFFFFFF), 186f to 88f, 186f to 117f, 173f to 117f)
+        drawPoly(withAlpha(if (dark) 0x8FB6C6 else 0xFFFDF0), 188f to 94f, 188f to 117f, 198f to 117f)
+        drawPoly(withAlpha(if (dark) 0x091722 else 0x24566C), 170f to 119f, 201f to 119f, 196f to 123f, 176f to 123f)
 
-        // Smooth alpha feather on bottom edge using DST_IN so header melts seamlessly into translucent widget card
         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             shader = LinearGradient(

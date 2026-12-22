@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.daylist.bay.PortraitCaptureActivity
 import com.daylist.bay.data.prefs.SyncConfig
 import com.daylist.bay.data.sync.DevicesResponse
 import com.daylist.bay.ui.components.BayPillButton
@@ -153,13 +154,13 @@ fun SyncConnectSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "多端同步（端到端加密）",
+                text = "多端同步",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = BayColors.Ink
             )
 
-            // Prominent 1-tap QR Pairing Card (zero manual typing!)
+            // Prominent 1-tap QR Pairing Card (portrait locked)
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = BayColors.ChipBg,
@@ -168,8 +169,9 @@ fun SyncConnectSheet(
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(enabled = !busy) {
                         val opts = ScanOptions().apply {
+                            setCaptureActivity(PortraitCaptureActivity::class.java)
                             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            setPrompt("对准电脑端「日笺」生成的配对二维码")
+                            setPrompt("对准电脑端配对二维码")
                             setBeepEnabled(false)
                             setOrientationLocked(true)
                         }
@@ -195,19 +197,12 @@ fun SyncConnectSheet(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "扫码 1 秒配对（推荐）",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BayColors.Ink
-                        )
-                        Text(
-                            text = "扫描电脑端二维码，自动导入加密密钥并开启实时同步",
-                            fontSize = 12.sp,
-                            color = BayColors.Muted
-                        )
-                    }
+                    Text(
+                        text = "扫码配对",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BayColors.Ink
+                    )
                 }
             }
 
@@ -216,7 +211,7 @@ fun SyncConnectSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("本机离线", "日笺实时同步", "坚果云 / 网盘").forEachIndexed { i, title ->
+                listOf("本机离线", "日笺实时同步", "WebDAV").forEachIndexed { i, title ->
                     BayPillButton(
                         text = title,
                         selected = selectedTab == i,
@@ -230,10 +225,9 @@ fun SyncConnectSheet(
             when (selectedTab) {
                 0 -> {
                     Text(
-                        text = "所有待办 100% 存储在手机本地数据库，完全离线可用，不上传任何服务器。",
+                        text = "数据仅保存在本机",
                         fontSize = 13.sp,
-                        color = BayColors.Muted,
-                        lineHeight = 19.sp
+                        color = BayColors.Muted
                     )
                     Button(
                         onClick = {
@@ -251,7 +245,7 @@ fun SyncConnectSheet(
                             .fillMaxWidth()
                             .height(44.dp)
                     ) {
-                        Text("使用纯本机离线模式", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("使用本机离线", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -259,7 +253,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = relayUrl,
                         onValueChange = { relayUrl = it },
-                        label = { Text("日笺同步服务地址") },
+                        label = { Text("服务地址") },
                         placeholder = { Text("https://sync.example.com") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -278,7 +272,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = relayPass,
                         onValueChange = { relayPass = it },
-                        label = { Text("端到端加密同步口令") },
+                        label = { Text("同步口令") },
                         singleLine = true,
                         visualTransformation = if (showRelayPass) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -294,12 +288,6 @@ fun SyncConnectSheet(
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors(),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "任务在离开手机前会用你的口令本地 AES-256 加密，服务器仅做盲中继与 WebSocket 秒级通知，无法查看明文。",
-                        fontSize = 12.sp,
-                        color = BayColors.Muted,
-                        lineHeight = 17.sp
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -322,13 +310,13 @@ fun SyncConnectSheet(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BayColors.ChipBg,
-                                contentColor = Color(0xFF215B69)
+                                contentColor = BayColors.ChipFg
                             ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
                         ) {
-                            Text("注册新账号", fontSize = 14.sp)
+                            Text("注册", fontSize = 14.sp)
                         }
                         Button(
                             onClick = {
@@ -350,13 +338,13 @@ fun SyncConnectSheet(
                                 .weight(1.2f)
                                 .height(44.dp)
                         ) {
-                            Text(if (busy) "连接中…" else "登录并实时同步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (busy) "连接中…" else "登录并同步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     if (initialConfig.isRelayReady) {
                         BayPillButton(
-                            text = if (showDevices) "收起已连接设备" else "已连接设备管理",
+                            text = if (showDevices) "收起设备" else "已连接设备",
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 showDevices = !showDevices
@@ -375,7 +363,7 @@ fun SyncConnectSheet(
                         if (showDevices) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFFF3F8FA),
+                                color = BayColors.Card,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -384,10 +372,10 @@ fun SyncConnectSheet(
                                 ) {
                                     val devData = devicesState
                                     if (devicesLoading && devData == null) {
-                                        Text("正在加载设备…", fontSize = 12.sp, color = BayColors.Muted)
+                                        Text("加载中…", fontSize = 12.sp, color = BayColors.Muted)
                                     } else if (devData != null) {
                                         Text(
-                                            text = "共 ${devData.devices.size} 台已配对设备（移除后立即吊销令牌）",
+                                            text = "${devData.devices.size} 台设备",
                                             fontSize = 12.sp,
                                             color = BayColors.Muted
                                         )
@@ -407,19 +395,19 @@ fun SyncConnectSheet(
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = if (isCur) BayColors.Accent else BayColors.Ink
                                                     )
-                                                    Text("最近活跃：$seenStr", fontSize = 11.sp, color = BayColors.Muted)
+                                                    Text(seenStr, fontSize = 11.sp, color = BayColors.Muted)
                                                 }
                                                 if (!isCur) {
                                                     Box(
                                                         modifier = Modifier
                                                             .clip(RoundedCornerShape(7.dp))
-                                                            .background(Color(0xFFFDEBE6))
+                                                            .background(BayColors.DangerBg)
                                                             .clickable {
                                                                 scope.launch {
                                                                     onRevokeDevice(d.deviceId).onSuccess {
                                                                         onListDevices().onSuccess { devicesState = it }
                                                                         statusError = false
-                                                                        statusText = "已移除设备：${d.deviceName}"
+                                                                        statusText = "已移除：${d.deviceName}"
                                                                     }.onFailure {
                                                                         statusError = true
                                                                         statusText = it.message ?: "移除失败"
@@ -441,7 +429,7 @@ fun SyncConnectSheet(
                 }
 
                 else -> {
-                    val presets = listOf("坚果云（国内免服务器推荐）", "Nextcloud", "自定义 WebDAV")
+                    val presets = listOf("坚果云", "Nextcloud", "自定义")
                     Box {
                         BayPillButton(
                             text = "预设：${presets[davPresetIdx]}  ▾",
@@ -451,7 +439,7 @@ fun SyncConnectSheet(
                         DropdownMenu(
                             expanded = davPresetOpen,
                             onDismissRequest = { davPresetOpen = false },
-                            modifier = Modifier.background(BayColors.Bg)
+                            modifier = Modifier.background(BayColors.Surface)
                         ) {
                             presets.forEachIndexed { idx, label ->
                                 DropdownMenuItem(
@@ -468,7 +456,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = davUrl,
                         onValueChange = { davUrl = it },
-                        label = { Text("WebDAV 目录地址") },
+                        label = { Text("WebDAV 地址") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors(),
@@ -477,7 +465,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = davUser,
                         onValueChange = { davUser = it },
-                        label = { Text("网盘账号 / 邮箱") },
+                        label = { Text("网盘账号") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = fieldColors(),
@@ -486,7 +474,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = davPass,
                         onValueChange = { davPass = it },
-                        label = { Text("WebDAV 应用专用密码") },
+                        label = { Text("应用密码") },
                         singleLine = true,
                         visualTransformation = if (showDavPass) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -505,7 +493,7 @@ fun SyncConnectSheet(
                     OutlinedTextField(
                         value = davSecret,
                         onValueChange = { davSecret = it },
-                        label = { Text("本地端到端加密口令（多端一致）") },
+                        label = { Text("加密口令") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         shape = RoundedCornerShape(12.dp),
@@ -521,7 +509,7 @@ fun SyncConnectSheet(
                                 busy = false
                                 res.onSuccess { onDismiss() }.onFailure {
                                     statusError = true
-                                    statusText = it.message ?: "WebDAV 连接失败"
+                                    statusText = it.message ?: "连接失败"
                                 }
                             }
                         },
@@ -532,7 +520,7 @@ fun SyncConnectSheet(
                             .fillMaxWidth()
                             .height(44.dp)
                     ) {
-                        Text(if (busy) "验证同步中…" else "启用加密网盘同步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (busy) "验证中…" else "保存并同步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -553,6 +541,11 @@ fun SyncConnectSheet(
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = BayColors.Accent,
     unfocusedBorderColor = BayColors.Border,
-    focusedContainerColor = Color.White,
-    unfocusedContainerColor = Color.White
+    focusedContainerColor = BayColors.Surface,
+    unfocusedContainerColor = BayColors.Surface,
+    focusedTextColor = BayColors.Ink,
+    unfocusedTextColor = BayColors.Ink,
+    focusedLabelColor = BayColors.Accent,
+    unfocusedLabelColor = BayColors.Muted,
+    cursorColor = BayColors.Accent
 )
