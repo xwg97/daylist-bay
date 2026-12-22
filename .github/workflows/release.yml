@@ -61,12 +61,13 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Decode release keystore if configured
-        if: ${{ secrets.DAYLIST_KEYSTORE_B64 != '' }}
         env:
           KS_B64: ${{ secrets.DAYLIST_KEYSTORE_B64 }}
         run: |
-          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/daylist-release.jks"
-          echo "DAYLIST_KEYSTORE_FILE=$RUNNER_TEMP/daylist-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/daylist-release.jks"
+            echo "DAYLIST_KEYSTORE_FILE=$RUNNER_TEMP/daylist-release.jks" >> "$GITHUB_ENV"
+          fi
       - name: Test and build release APK
         env:
           DAYLIST_KEYSTORE_PASSWORD: ${{ secrets.DAYLIST_KEYSTORE_PASSWORD }}
