@@ -1,0 +1,14 @@
+services:
+  daylist-sync:
+    build: .
+    container_name: daylist-sync
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8444:8444"
+    environment:
+      DAYLIST_ADDR: ":8444"
+      DAYLIST_DB: "/data/daylist-sync.db"
+      # Set to "false" after creating your personal account to close public registration
+      DAYLIST_ALLOW_REGISTER: "true"
+    volumes:
+      - ./data:/data

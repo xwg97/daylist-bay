@@ -1,0 +1,41 @@
+name: DayList Bay v2 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  sync-server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sync-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go test -v ./...
+      - run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/daylist-sync-linux-amd64 .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daylist-sync-linux-amd64
+          path: sync-server/dist/daylist-sync-linux-amd64
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daylist-bay-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk

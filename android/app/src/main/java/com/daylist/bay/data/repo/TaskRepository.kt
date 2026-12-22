@@ -1,0 +1,639 @@
+package com.daylist.bay.data.repo
+
+import com.daylist.bay.data.crypto.E2eeCrypto
+import com.daylist.bay.data.local.TaskDao
+import com.daylist.bay.data.local.TaskEntity
+import com.daylist.bay.data.prefs.PreferencesRepository
+import com.daylist.bay.data.prefs.SyncConfig
+import com.daylist.bay.data.sync.RelaySyncClient
+import com.daylist.bay.data.sync.SyncException
+import com.daylist.bay.data.sync.WebDavE2eeClient
+import com.daylist.bay.reminder.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.WebSocket
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+data class SyncStatus(
+    val syncing: Boolean = false,
+    val isCloud: Boolean = false,
+    val realtimeConnected: Boolean = false,
+    val message: String = "本机离线",
+    val isError: Boolean = false
+)
+
+data class UndoCandidate(
+    val uid: String,
+    val previous: TaskEntity
+)
+
+sealed interface DueEdit {
+    data object Unchanged : DueEdit
+    data object Clear : DueEdit
+    data class DateOnly(val date: LocalDate) : DueEdit
+    data class DateTime(val instant: Instant) : DueEdit
+}
+
+sealed interface LeadEdit {
+    data object Unchanged : LeadEdit
+    data object Disabled : LeadEdit
+    data object Default : LeadEdit
+    data class Minutes(val minutes: Int) : LeadEdit
+}
+
+data class TaskEditDelta(
+    val due: DueEdit = DueEdit.Unchanged,
+    val priority: Int? = null,
+    val pinned: Boolean? = null,
+    val lead: LeadEdit = LeadEdit.Unchanged,
+    val rruleChanged: Boolean = false,
+    val rrule: String? = null
+)
+
+/**
+ * Local-First repository: all mutations commit immediately to local Room SQLite,
+ * refresh the desktop widget and exact alarms instantly, and sync asynchronously
+ * using E2EE Relay (REST + WebSocket realtime push) or E2EE WebDAV.
+ */
+class TaskRepository(
+    private val dao: TaskDao,
+    private val prefs: PreferencesRepository,
+    private val reminders: ReminderScheduler,
+    private val onTasksChanged: suspend () -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncMutex = Mutex()
+
+    val tasksFlow: Flow<List<TaskEntity>> = dao.observeAll()
+
+    private val _syncStatus = MutableStateFlow(SyncStatus())
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+
+    private val _undoCandidate = MutableStateFlow<UndoCandidate?>(null)
+    val undoCandidate: StateFlow<UndoCandidate?> = _undoCandidate.asStateFlow()
+
+    private val _feedback = MutableStateFlow<String?>(null)
+    val feedback: StateFlow<String?> = _feedback.asStateFlow()
+
+    private var undoTimerJob: Job? = null
+    private var activeWs: WebSocket? = null
+    private var wsReconnectJob: Job? = null
+    @Volatile
+    private var realtimeDesired = false
+
+    init {
+        val cfg = prefs.readSyncConfig()
+        _syncStatus.value = SyncStatus(
+            isCloud = cfg.isCloudActive,
+            message = when {
+                cfg.isRelayReady -> "实时同步"
+                cfg.isWebDavReady -> "加密网盘"
+                else -> "本机离线"
+            }
+        )
+    }
+
+    fun clearFeedback() {
+        _feedback.value = null
+    }
+
+    fun startRealtime() {
+        realtimeDesired = true
+        connectWebSocketIfNeeded()
+    }
+
+    fun stopRealtime() {
+        realtimeDesired = false
+        wsReconnectJob?.cancel()
+        wsReconnectJob = null
+        activeWs?.close(1000, "background")
+        activeWs = null
+        _syncStatus.value = _syncStatus.value.copy(realtimeConnected = false)
+    }
+
+    private fun connectWebSocketIfNeeded() {
+        val cfg = prefs.readSyncConfig()
+        if (!realtimeDesired || !cfg.isRelayReady) return
+        if (activeWs != null) return
+
+        runCatching {
+            val client = RelaySyncClient(cfg.serverUrl, cfg.accessToken)
+            activeWs = client.openRealtimeWebSocket(
+                onConnected = {
+                    _syncStatus.value = _syncStatus.value.copy(
+                        isCloud = true,
+                        realtimeConnected = true,
+                        message = "实时已连接",
+                        isError = false
+                    )
+                },
+                onRemoteSeq = { remoteSeq ->
+                    scope.launch {
+                        if (remoteSeq > prefs.getSyncCursor()) {
+                            syncNow()
+                        }
+                    }
+                },
+                onClosed = {
+                    activeWs = null
+                    _syncStatus.value = _syncStatus.value.copy(realtimeConnected = false)
+                    if (realtimeDesired) {
+                        scheduleWsReconnect()
+                    }
+                }
+            )
+        }.onFailure {
+            activeWs = null
+            if (realtimeDesired) scheduleWsReconnect()
+        }
+    }
+
+    private fun scheduleWsReconnect() {
+        wsReconnectJob?.cancel()
+        wsReconnectJob = scope.launch {
+            delay(3000L)
+            if (realtimeDesired) connectWebSocketIfNeeded()
+        }
+    }
+
+    suspend fun applySyncConfig(config: SyncConfig, resetCursor: Boolean = true): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            stopRealtime()
+            prefs.saveSyncConfig(config)
+            if (resetCursor) {
+                prefs.setSyncCursor(0L)
+                prefs.setWebDavEtags(emptyMap())
+                dao.markAllDirty()
+            }
+            clearUndo()
+            if (config.isRelayReady) {
+                startRealtime()
+                syncNow()
+            } else if (config.isWebDavReady) {
+                syncNow()
+            } else {
+                _syncStatus.value = SyncStatus(isCloud = false, message = "本机离线")
+                refreshSideEffects()
+                Result.success(Unit)
+            }
+        }
+
+    suspend fun registerRelay(serverUrl: String, username: String, passphrase: String, deviceName: String): Result<SyncConfig> =
+        withContext(Dispatchers.IO) {
+            runCatching { RelaySyncClient(serverUrl).register(username, passphrase, deviceName) }
+        }
+
+    suspend fun loginRelay(serverUrl: String, username: String, passphrase: String, deviceName: String): Result<SyncConfig> =
+        withContext(Dispatchers.IO) {
+            runCatching { RelaySyncClient(serverUrl).login(username, passphrase, deviceName) }
+        }
+
+    suspend fun pairByQr(rawQr: String, deviceName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cfg = RelaySyncClient.parsePairingQr(rawQr, deviceName)
+                applySyncConfig(cfg, resetCursor = true).getOrThrow()
+            }
+        }
+
+    suspend fun testAndSaveWebDav(url: String, user: String, pass: String, passphrase: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val salt = E2eeCrypto.webdavSaltForUser(user)
+                val keys = E2eeCrypto.deriveKeys(passphrase, salt)
+                WebDavE2eeClient(url, user, pass, keys.dataKey).testConnection()
+                val cfg = SyncConfig(
+                    mode = SyncConfig.MODE_WEBDAV,
+                    webdavUrl = url.trim().trimEnd('/') + "/",
+                    webdavUser = user.trim(),
+                    webdavPass = pass,
+                    kdfSaltB64 = salt,
+                    dataKeyB64 = E2eeCrypto.b64uEncode(keys.dataKey)
+                )
+                applySyncConfig(cfg, resetCursor = true).getOrThrow()
+            }
+        }
+
+    suspend fun syncNow(): Result<Unit> = withContext(Dispatchers.IO) {
+        val cfg = prefs.readSyncConfig()
+        if (!cfg.isCloudActive) {
+            _syncStatus.value = SyncStatus(isCloud = false, message = "本机离线")
+            refreshSideEffects()
+            return@withContext Result.success(Unit)
+        }
+
+        syncMutex.withLock {
+            _syncStatus.value = _syncStatus.value.copy(
+                syncing = true,
+                isCloud = true,
+                message = "同步中…",
+                isError = false
+            )
+            try {
+                if (cfg.isRelayReady) {
+                    syncRelayInternal(cfg)
+                    val wsUp = _syncStatus.value.realtimeConnected
+                    _syncStatus.value = SyncStatus(
+                        syncing = false,
+                        isCloud = true,
+                        realtimeConnected = wsUp,
+                        message = if (wsUp) "实时已连接" else "已同步",
+                        isError = false
+                    )
+                } else if (cfg.isWebDavReady) {
+                    syncWebDavInternal(cfg)
+                    _syncStatus.value = SyncStatus(
+                        syncing = false,
+                        isCloud = true,
+                        realtimeConnected = false,
+                        message = "网盘已同步",
+                        isError = false
+                    )
+                }
+                prefs.setLastSyncMillis(System.currentTimeMillis())
+                refreshSideEffects()
+                Result.success(Unit)
+            } catch (ex: Exception) {
+                val msg = (ex.message ?: "网络异常，已保存在本机").take(70)
+                _syncStatus.value = _syncStatus.value.copy(
+                    syncing = false,
+                    isCloud = true,
+                    message = msg,
+                    isError = true
+                )
+                Result.failure(ex)
+            }
+        }
+    }
+
+    private suspend fun syncRelayInternal(cfg: SyncConfig) {
+        val client = RelaySyncClient(cfg.serverUrl, cfg.accessToken)
+        val dataKey = E2eeCrypto.b64uDecode(cfg.dataKeyB64)
+
+        // 1. Pull incremental encrypted items
+        while (true) {
+            val cursor = prefs.getSyncCursor()
+            val res = client.pull(cursor)
+            for (item in res.items) {
+                val decrypted = E2eeCrypto.decryptTask(dataKey, item.itemId, item.version, item.ciphertext)
+                var remote = TaskEntity.fromPayloadJson(
+                    decrypted,
+                    version = item.version,
+                    baseVersion = item.version,
+                    dirty = false
+                )
+                if (item.deleted && remote.deletedEpochMillis == null) {
+                    remote = remote.copy(deletedEpochMillis = item.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis())
+                }
+                applyRemoteWithConflictPreserve(remote)
+            }
+            prefs.setSyncCursor(res.cursor)
+            if (!res.hasMore) break
+        }
+
+        // 2. Push dirty local items
+        val dirty = dao.getDirty()
+        if (dirty.isNotEmpty()) {
+            val arr = JSONArray()
+            for (t in dirty) {
+                val ct = E2eeCrypto.encryptTask(dataKey, t.uid, t.version, t.toPayloadJson())
+                arr.put(
+                    JSONObject().apply {
+                        put("item_id", t.uid)
+                        put("base_version", t.baseVersion)
+                        put("version", t.version)
+                        put("deleted", t.isDeleted)
+                        put("ciphertext", ct)
+                    }
+                )
+            }
+            val pushRes = client.push(arr)
+            for (acc in pushRes.accepted) {
+                dao.markSynced(acc.itemId, acc.version)
+            }
+            if (pushRes.conflicts.isNotEmpty()) {
+                for (conf in pushRes.conflicts) {
+                    if (conf.ciphertext.isNotBlank()) {
+                        val dec = E2eeCrypto.decryptTask(dataKey, conf.itemId, conf.serverVersion, conf.ciphertext)
+                        val remote = TaskEntity.fromPayloadJson(
+                            dec,
+                            version = conf.serverVersion,
+                            baseVersion = conf.serverVersion,
+                            dirty = false
+                        )
+                        applyRemoteWithConflictPreserve(remote)
+                    }
+                }
+                // Second pass pushes any newly generated conflict copies
+                syncRelayInternal(cfg)
+            }
+        }
+    }
+
+    private suspend fun syncWebDavInternal(cfg: SyncConfig) {
+        val dataKey = E2eeCrypto.b64uDecode(cfg.dataKeyB64)
+        val client = WebDavE2eeClient(cfg.webdavUrl, cfg.webdavUser, cfg.webdavPass, dataKey)
+        val myDev = prefs.deviceId()
+        val etags = prefs.getWebDavEtags()
+
+        val peers = client.fetchPeerSnapshots(myDev, etags)
+        for (remote in peers) {
+            mergeWebDavRecord(remote)
+        }
+        prefs.setWebDavEtags(etags)
+
+        val dirty = dao.getDirty()
+        if (dirty.isNotEmpty() || etags.isEmpty()) {
+            val all = dao.getAllIncludingDeleted()
+            client.uploadMySnapshot(myDev, all)
+            for (t in dirty) {
+                dao.markSynced(t.uid, t.version)
+            }
+        }
+    }
+
+    private suspend fun applyRemoteWithConflictPreserve(remote: TaskEntity) {
+        val local = dao.getByUid(remote.uid)
+        if (local != null && local.dirty && !local.isDeleted && !remote.isDeleted) {
+            if (local.summary != remote.summary || local.description != remote.description) {
+                val copy = local.copy(
+                    uid = UUID.randomUUID().toString(),
+                    summary = "${local.summary}（冲突副本）",
+                    version = 1L,
+                    baseVersion = 0L,
+                    dirty = true,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    deviceId = prefs.deviceId()
+                )
+                dao.upsert(copy)
+                _feedback.value = "检测到并发编辑，已保留冲突副本"
+            }
+        }
+        if (remote.isCompleted || remote.isDeleted) {
+            reminders.cancelTaskNotificationsAndAlarms(remote.uid)
+        }
+        dao.upsert(remote.copy(baseVersion = remote.version, dirty = false))
+    }
+
+    private suspend fun mergeWebDavRecord(remote: TaskEntity) {
+        val local = dao.getByUid(remote.uid)
+        if (local == null) {
+            dao.upsert(remote.copy(baseVersion = remote.version, dirty = false))
+            return
+        }
+        val remoteNewer = remote.version > local.version ||
+            (remote.version == local.version && remote.updatedAtMillis > local.updatedAtMillis)
+        if (remoteNewer) {
+            applyRemoteWithConflictPreserve(remote)
+        }
+    }
+
+    suspend fun addTask(
+        title: String,
+        dueDate: LocalDate? = null,
+        dueInstant: Instant? = null,
+        freq: String? = null
+    ): Result<TaskEntity> = withContext(Dispatchers.IO) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请输入事项内容"))
+
+        val dueType = when {
+            dueInstant != null -> "datetime"
+            dueDate != null -> "date"
+            else -> "none"
+        }
+        val rrule = if (dueInstant != null && !freq.isNullOrBlank()) {
+            val up = freq.uppercase()
+            if (up.startsWith("FREQ=")) up else "FREQ=$up"
+        } else null
+
+        val entity = TaskEntity(
+            uid = UUID.randomUUID().toString(),
+            summary = trimmed,
+            dueType = dueType,
+            dueLocalDateIso = if (dueType == "date") dueDate?.toString() else null,
+            dueEpochMillis = if (dueType == "datetime") dueInstant?.toEpochMilli() else null,
+            leadMinutes = if (dueType == "datetime") -1 else null,
+            rrule = rrule,
+            version = 1L,
+            baseVersion = 0L,
+            dirty = true,
+            updatedAtMillis = System.currentTimeMillis(),
+            deviceId = prefs.deviceId()
+        )
+        dao.upsert(entity)
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(entity)
+    }
+
+    suspend fun toggleComplete(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cur = dao.getByUid(uid) ?: return@withContext Result.failure(IllegalStateException("事项不存在"))
+        val now = System.currentTimeMillis()
+        val nextVer = maxOf(cur.version, cur.baseVersion) + 1L
+
+        val updated = when {
+            cur.isCompleted -> cur.copy(
+                status = "todo",
+                completedEpochMillis = null,
+                version = nextVer,
+                dirty = true,
+                updatedAtMillis = now,
+                deviceId = prefs.deviceId()
+            )
+            !cur.rrule.isNullOrBlank() && cur.dueType == "datetime" && cur.dueEpochMillis != null -> {
+                val nextDue = runCatching { TaskEntity.advanceRRuleMillis(cur.dueEpochMillis, cur.rrule, now) }
+                    .getOrElse { return@withContext Result.failure(it) }
+                cur.copy(
+                    dueEpochMillis = nextDue,
+                    version = nextVer,
+                    dirty = true,
+                    updatedAtMillis = now,
+                    deviceId = prefs.deviceId()
+                )
+            }
+            else -> cur.copy(
+                status = "done",
+                completedEpochMillis = now,
+                version = nextVer,
+                dirty = true,
+                updatedAtMillis = now,
+                deviceId = prefs.deviceId()
+            )
+        }
+
+        if (!cur.isCompleted) {
+            reminders.cancelTaskNotificationsAndAlarms(uid)
+            startUndoWindow(cur)
+        } else {
+            reminders.clearSeenForTask(uid)
+        }
+
+        dao.upsert(updated)
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(Unit)
+    }
+
+    suspend fun completeTaskFromBackground(uid: String) {
+        toggleComplete(uid)
+    }
+
+    suspend fun performUndo(): Result<Unit> = withContext(Dispatchers.IO) {
+        val cand = _undoCandidate.value ?: return@withContext Result.success(Unit)
+        val latest = dao.getByUid(cand.uid)
+        clearUndo()
+        val nextVer = (latest?.let { maxOf(it.version, it.baseVersion) } ?: cand.previous.version) + 1L
+        val baseVer = latest?.baseVersion ?: cand.previous.baseVersion
+        val restored = cand.previous.copy(
+            version = nextVer,
+            baseVersion = baseVer,
+            dirty = true,
+            updatedAtMillis = System.currentTimeMillis(),
+            deviceId = prefs.deviceId()
+        )
+        reminders.clearSeenForTask(cand.uid)
+        dao.upsert(restored)
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(Unit)
+    }
+
+    fun clearUndo() {
+        undoTimerJob?.cancel()
+        undoTimerJob = null
+        _undoCandidate.value = null
+    }
+
+    suspend fun editTask(
+        uid: String,
+        title: String,
+        body: String,
+        delta: TaskEditDelta
+    ): Result<TaskEntity> = withContext(Dispatchers.IO) {
+        val cur = dao.getByUid(uid) ?: return@withContext Result.failure(IllegalStateException("事项不存在"))
+        var nextDueType = cur.dueType
+        var nextDueDate = cur.dueLocalDateIso
+        var nextDueMillis = cur.dueEpochMillis
+        var nextLead = cur.leadMinutes
+        var nextRRule = if (delta.rruleChanged) delta.rrule else cur.rrule
+
+        when (val d = delta.due) {
+            DueEdit.Unchanged -> Unit
+            DueEdit.Clear -> {
+                if (!nextRRule.isNullOrBlank()) return@withContext Result.failure(IllegalArgumentException("重复任务需保留具体时间"))
+                nextDueType = "none"
+                nextDueDate = null
+                nextDueMillis = null
+                nextLead = null
+            }
+            is DueEdit.DateOnly -> {
+                if (!nextRRule.isNullOrBlank()) return@withContext Result.failure(IllegalArgumentException("重复任务需保留具体时间"))
+                nextDueType = "date"
+                nextDueDate = d.date.toString()
+                nextDueMillis = null
+                nextLead = null
+            }
+            is DueEdit.DateTime -> {
+                val wasTimed = nextDueType == "datetime"
+                nextDueType = "datetime"
+                nextDueDate = null
+                nextDueMillis = d.instant.toEpochMilli()
+                if (!wasTimed && delta.lead == LeadEdit.Unchanged) nextLead = -1
+            }
+        }
+
+        if (!nextRRule.isNullOrBlank() && nextDueType != "datetime") {
+            return@withContext Result.failure(IllegalArgumentException("重复任务需要具体时间"))
+        }
+
+        when (val l = delta.lead) {
+            LeadEdit.Unchanged -> Unit
+            LeadEdit.Disabled -> nextLead = null
+            LeadEdit.Default -> nextLead = if (nextDueType == "datetime") -1 else null
+            is LeadEdit.Minutes -> {
+                if (nextDueType != "datetime") return@withContext Result.failure(IllegalArgumentException("请先设置具体时间"))
+                nextLead = l.minutes.coerceAtLeast(0)
+            }
+        }
+
+        val updated = cur.copy(
+            summary = title.ifBlank { cur.summary.ifBlank { "未命名事项" } },
+            description = body,
+            dueType = nextDueType,
+            dueLocalDateIso = nextDueDate,
+            dueEpochMillis = nextDueMillis,
+            priority = delta.priority ?: cur.priority,
+            pinned = delta.pinned ?: cur.pinned,
+            leadMinutes = nextLead,
+            rrule = nextRRule,
+            version = maxOf(cur.version, cur.baseVersion) + 1L,
+            dirty = true,
+            updatedAtMillis = System.currentTimeMillis(),
+            deviceId = prefs.deviceId()
+        )
+
+        if (_undoCandidate.value?.uid == uid) clearUndo()
+        reminders.clearSeenForTask(uid)
+        dao.upsert(updated)
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(updated)
+    }
+
+    suspend fun deleteTask(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cur = dao.getByUid(uid) ?: return@withContext Result.success(Unit)
+        if (_undoCandidate.value?.uid == uid) clearUndo()
+        reminders.cancelTaskNotificationsAndAlarms(uid)
+        val now = System.currentTimeMillis()
+        dao.upsert(
+            cur.copy(
+                deletedEpochMillis = now,
+                version = maxOf(cur.version, cur.baseVersion) + 1L,
+                dirty = true,
+                updatedAtMillis = now,
+                deviceId = prefs.deviceId()
+            )
+        )
+        refreshSideEffects()
+        triggerBackgroundSync()
+        Result.success(Unit)
+    }
+
+    suspend fun refreshSideEffects() = withContext(Dispatchers.IO) {
+        val all = dao.getAllActive()
+        val settings = prefs.getSettings()
+        reminders.rescheduleAll(all, settings)
+        runCatching { onTasksChanged() }
+    }
+
+    private fun triggerBackgroundSync() {
+        if (prefs.readSyncConfig().isCloudActive) {
+            scope.launch { syncNow() }
+        }
+    }
+
+    private fun startUndoWindow(previous: TaskEntity) {
+        undoTimerJob?.cancel()
+        _undoCandidate.value = UndoCandidate(uid = previous.uid, previous = previous)
+        undoTimerJob = scope.launch {
+            delay(6500L)
+            _undoCandidate.value = null
+        }
+    }
+}
