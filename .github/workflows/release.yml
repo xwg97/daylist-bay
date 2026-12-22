@@ -160,11 +160,12 @@ jobs:
             done
           } > release_notes.md
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}" --clobber
-            gh release edit "$TAG" --title "DayListBay ${VER}" --notes-file release_notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}" -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "DayListBay ${VER}" --notes-file release_notes.md
           else
             gh release create "$TAG" "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}" \
+              -R "$GITHUB_REPOSITORY" \
               --title "DayListBay ${VER}" \
               --notes-file release_notes.md
           fi
