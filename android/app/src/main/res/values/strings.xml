@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_name">日笺 · 待办清单</string>
+    <string name="widget_name">日笺 v2 · 待办清单</string>
     <string name="widget_description">海湾风格待办列表，支持直接勾选、快速新增及自由拖动调整尺寸</string>
 </resources>

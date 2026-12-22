@@ -123,18 +123,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setForegroundActive(active: Boolean) {
         foregroundActive = active
+        app.setScreenActive(active)
         if (active) {
             val nowDate = LocalDate.now()
             if (nowDate != todayTicker.value) todayTicker.value = nowDate
             val cfg = prefs.readSyncConfig()
-            if (cfg.isRelayReady) {
-                repo.startRealtime()
-            }
             if (cfg.isCloudActive) {
                 viewModelScope.launch { repo.syncNow() }
             }
-        } else {
-            repo.stopRealtime()
         }
     }
 

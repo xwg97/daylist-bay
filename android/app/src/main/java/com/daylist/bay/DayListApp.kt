@@ -1,6 +1,9 @@
 package com.daylist.bay
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import com.daylist.bay.widget.DayListWidgetReceiver
 import com.daylist.bay.data.local.DayListDatabase
 import com.daylist.bay.data.prefs.PreferencesRepository
 import com.daylist.bay.data.repo.TaskRepository
@@ -28,8 +31,24 @@ class DayListApp : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private var screenActive = false
+
+    fun setScreenActive(value: Boolean) {
+        screenActive = value
+        updateRealtimeDemand()
+    }
+
+    fun updateRealtimeDemand(widgetPresent: Boolean = hasWidget()) {
+        if (screenActive || widgetPresent) repository.startRealtime()
+        else repository.stopRealtime()
+    }
+
+    private fun hasWidget() = AppWidgetManager.getInstance(this)
+        .getAppWidgetIds(ComponentName(this, DayListWidgetReceiver::class.java)).isNotEmpty()
+
     override fun onCreate() {
         super.onCreate()
+        if (hasWidget()) updateRealtimeDemand(true)
         reminders.ensureChannels()
         appScope.launch {
             val settings = prefs.getSettings()

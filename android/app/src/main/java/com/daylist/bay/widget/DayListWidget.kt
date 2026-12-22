@@ -85,7 +85,8 @@ class DayListWidget : GlanceAppWidget() {
             val widgetPrefs = currentState<Preferences>()
             val refreshNonce = widgetPrefs[REFRESH_NONCE_KEY] ?: 0L
 
-            val tasks by app.database.taskDao().observeAll().collectAsState(initial = initialTasks)
+            val taskFlow = androidx.compose.runtime.remember(app) { app.database.taskDao().observeAll() }
+            val tasks by taskFlow.collectAsState(initial = initialTasks)
             val settings by app.prefs.settingsFlow.collectAsState(initial = initialSettings)
             val isCloud = app.prefs.readSyncConfig().isCloudActive
 
@@ -115,7 +116,9 @@ class DayListWidget : GlanceAppWidget() {
             runCatching {
                 val appCtx = context.applicationContext
                 val manager = GlanceAppWidgetManager(appCtx)
-                val ids = manager.getGlanceIds(DayListWidget::class.java)
+                val ids = android.appwidget.AppWidgetManager.getInstance(appCtx)
+                    .getAppWidgetIds(android.content.ComponentName(appCtx, DayListWidgetReceiver::class.java))
+                    .map { manager.getGlanceIdBy(it) }
                 val nonce = System.currentTimeMillis()
                 val widget = DayListWidget()
                 for (gid in ids) {
@@ -590,4 +593,14 @@ class SyncWidgetAction : ActionCallback {
 
 class DayListWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DayListWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        (context.applicationContext as DayListApp).updateRealtimeDemand(true)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        (context.applicationContext as DayListApp).updateRealtimeDemand(false)
+    }
 }

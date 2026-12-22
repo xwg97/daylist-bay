@@ -618,8 +618,8 @@ class TaskRepository(
     suspend fun refreshSideEffects() = withContext(Dispatchers.IO) {
         val all = dao.getAllActive()
         val settings = prefs.getSettings()
-        reminders.rescheduleAll(all, settings)
         runCatching { onTasksChanged() }
+        reminders.rescheduleAll(all, settings)
     }
 
     private fun triggerBackgroundSync() {
