@@ -32,9 +32,12 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +78,9 @@ import java.time.LocalDateTime
 fun MainScreen(
     state: MainUiState,
     onRefresh: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchFilterChange: (String) -> Unit,
     onOpenSync: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleComplete: (String) -> Unit,
@@ -156,7 +162,16 @@ fun MainScreen(
                         modifier = Modifier.weight(1f)
                     )
 
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onToggleSearch, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "搜索与筛选",
+                            tint = if (state.searchOpen) BayColors.Accent else BayColors.Ink,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "刷新同步",
@@ -165,7 +180,7 @@ fun MainScreen(
                         )
                     }
 
-                    IconButton(onClick = onOpenSync, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onOpenSync, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = if (state.syncStatus.isCloud) Icons.Outlined.Cloud else Icons.Outlined.CloudOff,
                             contentDescription = "多端同步与扫码配对",
@@ -174,7 +189,7 @@ fun MainScreen(
                         )
                     }
 
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "设置",
@@ -228,6 +243,76 @@ fun MainScreen(
             }
         }
 
+        // Inline search & filter bar
+        AnimatedVisibility(visible = state.searchOpen) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF0F6F9))
+                        .border(1.dp, Color(0xFFD1E3EA), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = BayColors.Muted, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (state.searchQuery.isEmpty()) {
+                            Text("搜索标题或正文…", fontSize = 14.sp, color = Color(0xFF8EA5B1))
+                        }
+                        BasicTextField(
+                            value = state.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 14.sp, color = BayColors.Ink),
+                            cursorBrush = SolidColor(BayColors.Accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (state.searchQuery.isNotEmpty()) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "清空",
+                            tint = BayColors.Muted,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { onSearchQueryChange("") }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("all" to "全部", "pinned" to "置顶", "dated" to "有日期", "notes" to "含正文", "done" to "已完成").forEach { (k, label) ->
+                        val active = state.searchFilter == k
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) BayColors.Accent else BayColors.ChipBg)
+                                .clickable { onSearchFilterChange(k) }
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                color = if (active) Color.White else Color(0xFF285868),
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Virtualized task list with pull-to-refresh
         Box(
             modifier = Modifier
@@ -239,10 +324,36 @@ fun MainScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize()
             ) {
+                val filtering = state.searchOpen && (state.searchQuery.isNotBlank() || state.searchFilter != "all")
                 val grouped = state.grouped
-                val isEmptyAll = grouped.thisWeek.isEmpty() && grouped.todo.isEmpty() && grouped.completed.isEmpty()
+                val isEmptyAll = !filtering && grouped.thisWeek.isEmpty() && grouped.todo.isEmpty() && grouped.completed.isEmpty()
 
-                if (isEmptyAll) {
+                if (filtering) {
+                    if (state.searchResults.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("未找到匹配的待办", fontSize = 15.sp, color = BayColors.Muted, fontWeight = FontWeight.Medium)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp)
+                        ) {
+                            item(key = "header_search") {
+                                GroupHeader(title = "搜索结果", count = state.searchResults.size)
+                            }
+                            items(state.searchResults, key = { "srch_${it.uid}" }) { task ->
+                                TaskRowItem(
+                                    task = task,
+                                    fontSizeSp = state.settings.fontSizeSp,
+                                    today = today,
+                                    now = now,
+                                    onToggleComplete = { onToggleComplete(task.uid) },
+                                    onClick = { onOpenDetail(task.uid) }
+                                )
+                            }
+                        }
+                    }
+                } else if (isEmptyAll) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center

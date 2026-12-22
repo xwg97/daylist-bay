@@ -14,6 +14,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE deletedEpochMillis IS NULL")
     suspend fun getAllActive(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE deletedEpochMillis IS NOT NULL ORDER BY deletedEpochMillis DESC")
+    fun observeDeleted(): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks WHERE deletedEpochMillis IS NOT NULL ORDER BY deletedEpochMillis DESC")
+    suspend fun getDeleted(): List<TaskEntity>
+
     @Query("SELECT * FROM tasks")
     suspend fun getAllIncludingDeleted(): List<TaskEntity>
 

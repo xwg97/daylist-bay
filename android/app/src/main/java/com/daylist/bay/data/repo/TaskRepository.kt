@@ -5,6 +5,7 @@ import com.daylist.bay.data.local.TaskDao
 import com.daylist.bay.data.local.TaskEntity
 import com.daylist.bay.data.prefs.PreferencesRepository
 import com.daylist.bay.data.prefs.SyncConfig
+import com.daylist.bay.data.sync.DevicesResponse
 import com.daylist.bay.data.sync.RelaySyncClient
 import com.daylist.bay.data.sync.SyncException
 import com.daylist.bay.data.sync.WebDavE2eeClient
@@ -80,6 +81,7 @@ class TaskRepository(
     private val syncMutex = Mutex()
 
     val tasksFlow: Flow<List<TaskEntity>> = dao.observeAll()
+    val deletedTasksFlow: Flow<List<TaskEntity>> = dao.observeDeleted()
 
     private val _syncStatus = MutableStateFlow(SyncStatus())
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
@@ -124,6 +126,34 @@ class TaskRepository(
         activeWs?.close(1000, "background")
         activeWs = null
         _syncStatus.value = _syncStatus.value.copy(realtimeConnected = false)
+    }
+
+    /** Called by ConnectivityManager when network switches (Wi-Fi <-> 5G) or recovers. */
+    fun onNetworkAvailable() {
+        val cfg = prefs.readSyncConfig()
+        if (!cfg.isCloudActive) return
+        if (cfg.isRelayReady && realtimeDesired) {
+            wsReconnectJob?.cancel()
+            activeWs?.cancel()
+            activeWs = null
+            connectWebSocketIfNeeded()
+        }
+        scope.launch { syncNow() }
+    }
+
+    suspend fun listPairedDevices(): Result<DevicesResponse> = withContext(Dispatchers.IO) {
+        val cfg = prefs.readSyncConfig()
+        if (!cfg.isRelayReady) return@withContext Result.failure(IllegalStateException("当前未连接日笺实时同步"))
+        runCatching { RelaySyncClient(cfg.serverUrl, cfg.accessToken).listDevices() }
+    }
+
+    suspend fun revokeDevice(deviceId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cfg = prefs.readSyncConfig()
+        if (!cfg.isRelayReady) return@withContext Result.failure(IllegalStateException("当前未连接日笺实时同步"))
+        runCatching {
+            RelaySyncClient(cfg.serverUrl, cfg.accessToken).deleteDevice(deviceId)
+            Unit
+        }
     }
 
     private fun connectWebSocketIfNeeded() {
@@ -413,7 +443,8 @@ class TaskRepository(
         title: String,
         dueDate: LocalDate? = null,
         dueInstant: Instant? = null,
-        freq: String? = null
+        freq: String? = null,
+        body: String = ""
     ): Result<TaskEntity> = withContext(Dispatchers.IO) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请输入事项内容"))
@@ -431,6 +462,7 @@ class TaskRepository(
         val entity = TaskEntity(
             uid = UUID.randomUUID().toString(),
             summary = trimmed,
+            description = body.trim(),
             dueType = dueType,
             dueLocalDateIso = if (dueType == "date") dueDate?.toString() else null,
             dueEpochMillis = if (dueType == "datetime") dueInstant?.toEpochMilli() else null,
@@ -619,6 +651,116 @@ class TaskRepository(
         refreshSideEffects()
         triggerBackgroundSync()
         Result.success(Unit)
+    }
+
+    suspend fun restoreTask(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cur = dao.getByUid(uid) ?: return@withContext Result.success(Unit)
+        val now = System.currentTimeMillis()
+        dao.upsert(
+            cur.copy(
+                deletedEpochMillis = null,
+                version = maxOf(cur.version, cur.baseVersion) + 1L,
+                dirty = true,
+                updatedAtMillis = now,
+                deviceId = prefs.deviceId()
+            )
+        )
+        refreshSideEffects()
+        triggerBackgroundSync()
+        _feedback.value = "已恢复事项并同步"
+        Result.success(Unit)
+    }
+
+    suspend fun exportJsonString(): String = withContext(Dispatchers.IO) {
+        val active = dao.getAllActive()
+        val arr = JSONArray()
+        for (t in active) {
+            arr.put(t.toPayloadJson())
+        }
+        JSONObject().apply {
+            put("format", "daylist-bay-backup-v2")
+            put("exported_at", Instant.now().toString())
+            put("count", active.size)
+            put("items", arr)
+        }.toString(2)
+    }
+
+    suspend fun importJsonString(raw: String): Result<Pair<Int, Int>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = raw.trim()
+            val arr = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed)
+            } else {
+                JSONObject(trimmed).getJSONArray("items")
+            }
+            var added = 0
+            var updated = 0
+            val now = System.currentTimeMillis()
+            val dev = prefs.deviceId()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                if (id.isEmpty()) continue
+                val local = dao.getByUid(id)
+                val base = if (local == null) 0L else local.baseVersion
+                val nextVer = if (local == null) 1L else maxOf(local.version, local.baseVersion) + 1L
+                val parsed = TaskEntity.fromPayloadJson(
+                    obj,
+                    version = nextVer,
+                    baseVersion = base,
+                    dirty = true
+                ).copy(
+                    deletedEpochMillis = null,
+                    updatedAtMillis = now,
+                    deviceId = dev
+                )
+                dao.upsert(parsed)
+                if (local == null) added++ else updated++
+            }
+            refreshSideEffects()
+            triggerBackgroundSync()
+            _feedback.value = "导入完成：新增 $added 条，更新 $updated 条"
+            added to updated
+        }
+    }
+
+    suspend fun exportIcsString(): String = withContext(Dispatchers.IO) {
+        fun esc(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+            .replace("\r\n", "\\n")
+            .replace("\n", "\\n")
+
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+            .withZone(java.time.ZoneOffset.UTC)
+        val stamp = fmt.format(Instant.now())
+        val sb = StringBuilder()
+        sb.append("BEGIN:VCALENDAR\r\n")
+        sb.append("VERSION:2.0\r\n")
+        sb.append("PRODID:-//DayList Bay//v2.1//CN\r\n")
+        sb.append("CALSCALE:GREGORIAN\r\n")
+        for (t in dao.getAllActive()) {
+            sb.append("BEGIN:VTODO\r\n")
+            sb.append("UID:${esc(t.uid)}\r\n")
+            sb.append("DTSTAMP:$stamp\r\n")
+            sb.append("SUMMARY:${esc(t.summary)}\r\n")
+            if (t.description.isNotEmpty()) sb.append("DESCRIPTION:${esc(t.description)}\r\n")
+            sb.append(if (t.isCompleted) "STATUS:COMPLETED\r\n" else "STATUS:NEEDS-ACTION\r\n")
+            t.completedEpochMillis?.let { sb.append("COMPLETED:${fmt.format(Instant.ofEpochMilli(it))}\r\n") }
+            if (t.dueType == "date" && !t.dueLocalDateIso.isNullOrBlank()) {
+                sb.append("DUE;VALUE=DATE:${t.dueLocalDateIso.replace("-", "")}\r\n")
+            } else if (t.dueType == "datetime" && t.dueEpochMillis != null) {
+                sb.append("DUE:${fmt.format(Instant.ofEpochMilli(t.dueEpochMillis))}\r\n")
+            }
+            if (t.priority != 0) sb.append("PRIORITY:${t.priority}\r\n")
+            if (t.pinned) sb.append("X-DAYLIST-PIN:1\r\n")
+            t.leadMinutes?.let { sb.append("X-DAYLIST-LEAD:$it\r\n") }
+            t.rrule?.takeIf { it.isNotBlank() }?.let { sb.append("RRULE:$it\r\n") }
+            sb.append("END:VTODO\r\n")
+        }
+        sb.append("END:VCALENDAR\r\n")
+        sb.toString()
     }
 
     suspend fun refreshSideEffects() = withContext(Dispatchers.IO) {

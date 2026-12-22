@@ -135,3 +135,89 @@ def recognize(raw,now=None,default=None,keep=True):
         label=due.strftime('%Y-%m-%d  %H:%M')
         return Match(due,title,label+('  已过，请修改' if past else ''),past)
     except (ValueError,IndexError,OverflowError,TypeError):return warning('日期或时间无效，请修改')
+
+
+_PREFIX_RE = re.compile(r'^(?:【[^】]{1,12}】|\[[^\]]{1,12}\]|(?:通知|提醒|公告|转发|待办)\s*[：:])\s*')
+_CHECKLIST_RE = re.compile(r'^(\s*)(?:([-*])\s*\[([ xX])\]|([☐☑✓✔]))\s+(.*)$')
+
+
+def parse_shared_text(raw: str, now=None):
+    """Extract (title, body, due, hint_label) from pasted or shared multi-line notice text."""
+    text = (raw or '').replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not text:
+        return '', '', None, ''
+    lines = [ln.strip() for ln in text.split('\n') if ln.strip()]
+    first_line = lines[0] if lines else text
+
+    # Prefer unambiguous match across full text; if multiple dates exist, pick first clean line match
+    match = recognize(text, now=now, keep=False)
+    if match is None or match.manual:
+        for ln in lines:
+            cand = recognize(ln, now=now, keep=False)
+            if cand is not None and not cand.manual:
+                match = cand
+                break
+
+    due = match.due if (match and not match.manual) else None
+    hint = match.label if match else ''
+
+    # Build clean concise title from first meaningful line
+    base_title = _PREFIX_RE.sub('', first_line).strip() or first_line
+    line_match = recognize(base_title, now=now, keep=False)
+    if line_match and not line_match.manual and line_match.title and len(line_match.title) >= 2:
+        clean_title = line_match.title
+    else:
+        clean_title = base_title
+
+    if len(clean_title) > 48:
+        clean_title = clean_title[:48].rstrip(' ，,。:：;；') + '…'
+
+    # Keep complete original text in body if multi-line or truncated so no notice detail is lost
+    body = text if (len(lines) > 1 or len(text) > len(clean_title) + 6) else ''
+    return clean_title, body, due, hint
+
+
+def parse_checklist(body: str) -> list[tuple[int, bool, str]]:
+    """Return list of (line_idx, checked, label) for checklist lines in plain-text body."""
+    items: list[tuple[int, bool, str]] = []
+    for idx, line in enumerate((body or '').splitlines()):
+        m = _CHECKLIST_RE.match(line)
+        if not m:
+            continue
+        if m.group(2):
+            checked = m.group(3).lower() == 'x'
+        else:
+            checked = m.group(4) in ('☑', '✓', '✔')
+        items.append((idx, checked, m.group(5).strip()))
+    return items
+
+
+def toggle_checklist_line(body: str, line_index: int) -> str:
+    """Toggle a checklist line in-place while preserving exact bullet syntax."""
+    lines = (body or '').splitlines()
+    if not (0 <= line_index < len(lines)):
+        return body
+    m = _CHECKLIST_RE.match(lines[line_index])
+    if not m:
+        return body
+    indent = m.group(1)
+    text = m.group(5)
+    if m.group(2):
+        bullet = m.group(2)
+        new_mark = ' ' if m.group(3).lower() == 'x' else 'x'
+        lines[line_index] = f'{indent}{bullet} [{new_mark}] {text}'
+    else:
+        new_sym = '☐' if m.group(4) in ('☑', '✓', '✔') else '☑'
+        lines[line_index] = f'{indent}{new_sym} {text}'
+    return '\n'.join(lines)
+
+
+def append_checklist_item(body: str, item_text: str) -> str:
+    """Append a '- [ ] <item>' line cleanly to body."""
+    cleaned = (item_text or '').strip()
+    if not cleaned:
+        return body
+    prefix = f'- [ ] {cleaned}'
+    cur = (body or '').rstrip('\n')
+    return f'{cur}\n{prefix}' if cur else prefix
+

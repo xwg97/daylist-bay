@@ -13,12 +13,26 @@ android {
         applicationId = "com.daylist.bay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.0.2"
+        versionCode = 6
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    val releaseStorePath = System.getenv("DAYLIST_KEYSTORE_FILE")
+    val hasReleaseKeystore = !releaseStorePath.isNullOrBlank() && file(releaseStorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = System.getenv("DAYLIST_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("DAYLIST_KEY_ALIAS") ?: "daylist"
+                keyPassword = System.getenv("DAYLIST_KEY_PASSWORD") ?: (System.getenv("DAYLIST_KEYSTORE_PASSWORD") ?: "")
+            }
         }
     }
 
@@ -37,7 +51,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

@@ -54,11 +54,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daylist.bay.data.prefs.SyncConfig
+import com.daylist.bay.data.sync.DevicesResponse
 import com.daylist.bay.ui.components.BayPillButton
 import com.daylist.bay.ui.theme.BayColors
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Clean 3-mode sync & 1-second QR pairing sheet (zero CalDAV URLs!):
@@ -75,6 +79,8 @@ fun SyncConnectSheet(
     onLoginRelay: suspend (url: String, user: String, pass: String) -> Result<Unit>,
     onSaveWebDav: suspend (url: String, user: String, pass: String, passphrase: String) -> Result<Unit>,
     onSwitchOffline: suspend () -> Result<Unit>,
+    onListDevices: suspend () -> Result<DevicesResponse>,
+    onRevokeDevice: suspend (String) -> Result<Unit>,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -108,6 +114,10 @@ fun SyncConnectSheet(
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var statusError by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    var devicesState by remember { mutableStateOf<DevicesResponse?>(null) }
+    var devicesLoading by remember { mutableStateOf(false) }
+    val seenFmt = remember { DateTimeFormatter.ofPattern("MM-dd HH:mm") }
 
     val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@rememberLauncherForActivityResult
@@ -341,6 +351,91 @@ fun SyncConnectSheet(
                                 .height(44.dp)
                         ) {
                             Text(if (busy) "连接中…" else "登录并实时同步", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (initialConfig.isRelayReady) {
+                        BayPillButton(
+                            text = if (showDevices) "收起已连接设备" else "已连接设备管理",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                showDevices = !showDevices
+                                if (showDevices) {
+                                    scope.launch {
+                                        devicesLoading = true
+                                        onListDevices().onSuccess { devicesState = it }.onFailure {
+                                            statusError = true
+                                            statusText = it.message ?: "获取设备列表失败"
+                                        }
+                                        devicesLoading = false
+                                    }
+                                }
+                            }
+                        )
+                        if (showDevices) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF3F8FA),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val devData = devicesState
+                                    if (devicesLoading && devData == null) {
+                                        Text("正在加载设备…", fontSize = 12.sp, color = BayColors.Muted)
+                                    } else if (devData != null) {
+                                        Text(
+                                            text = "共 ${devData.devices.size} 台已配对设备（移除后立即吊销令牌）",
+                                            fontSize = 12.sp,
+                                            color = BayColors.Muted
+                                        )
+                                        devData.devices.forEach { d ->
+                                            val isCur = d.deviceId == devData.currentDeviceId
+                                            val seenStr = if (d.lastSeenAt > 0) {
+                                                Instant.ofEpochMilli(d.lastSeenAt).atZone(ZoneId.systemDefault()).format(seenFmt)
+                                            } else "未知"
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = d.deviceName + if (isCur) "（本机）" else "",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (isCur) BayColors.Accent else BayColors.Ink
+                                                    )
+                                                    Text("最近活跃：$seenStr", fontSize = 11.sp, color = BayColors.Muted)
+                                                }
+                                                if (!isCur) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(7.dp))
+                                                            .background(Color(0xFFFDEBE6))
+                                                            .clickable {
+                                                                scope.launch {
+                                                                    onRevokeDevice(d.deviceId).onSuccess {
+                                                                        onListDevices().onSuccess { devicesState = it }
+                                                                        statusError = false
+                                                                        statusText = "已移除设备：${d.deviceName}"
+                                                                    }.onFailure {
+                                                                        statusError = true
+                                                                        statusText = it.message ?: "移除失败"
+                                                                    }
+                                                                }
+                                                            }
+                                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    ) {
+                                                        Text("移除", fontSize = 12.sp, color = BayColors.Hot, fontWeight = FontWeight.Medium)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

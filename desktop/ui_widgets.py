@@ -168,6 +168,14 @@ def icon(name: str, col: str = ink) -> QIcon:
         line(4, 10, 9, 10)
         line(20, 19, 20, 14)
         line(20, 14, 15, 14)
+    elif name == "search":
+        p.drawEllipse(pt(10.5, 10.5), 6.2, 6.2)
+        line(15, 15, 20, 20)
+    elif name == "clip":
+        p.drawRoundedRect(QRectF(5, 5, 14, 16), 3, 3)
+        p.drawRoundedRect(QRectF(8.5, 2.5, 7, 4), 1.5, 1.5)
+        line(8.5, 11, 15.5, 11)
+        line(8.5, 15, 13.5, 15)
     p.end()
     return QIcon(pix)
 
@@ -631,33 +639,65 @@ class Switch(QAbstractButton):
         p.drawEllipse(pt(31 if self.isChecked() else 13, 13), 8, 8)
 
 
-class PrefsDialog(QDialog):
+def style_combo(box: QComboBox) -> QComboBox:
+    """Apply crisp Bay rounded styling to any QComboBox and its popup list."""
+    box.setCursor(Qt.PointingHandCursor)
+    box.setFont(font(14))
+    lv = QListView()
+    lv.setFont(font(14))
+    lv.setStyleSheet(
+        "QListView{background:#FBFDFE;color:#18354C;border:1px solid #C6DCE3;border-radius:8px;padding:4px;outline:none}"
+        "QListView::item{height:30px;padding:0 10px;border-radius:6px}"
+        "QListView::item:hover{background:#E3F1F5;color:#146C80}"
+        "QListView::item:selected{background:#146C80;color:white}"
+    )
+    box.setView(lv)
+    box.setStyleSheet(
+        "QComboBox{padding:6px 26px 6px 12px;border:1px solid #CFE0E8;border-radius:8px;background:white;color:#18354C}"
+        "QComboBox:hover{border-color:#7FB5C4;background:#F6FBFC}"
+        "QComboBox:focus{border-color:#146C80}"
+        "QComboBox::drop-down{subcontrol-origin:padding;subcontrol-position:top right;width:24px;border:none}"
+        "QComboBox::down-arrow{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #4D7384}"
+    )
+    return box
+
+
+class PrefsDialog(Sheet):
     def __init__(self, win, defaults: dict, save_cb):
         super().__init__(win)
         self.win = win
         self.defaults = defaults
         self.save_cb = save_cb
         self.setWindowTitle("日笺设置")
-        self.setFixedWidth(466)
+        self.setFixedWidth(476)
         self.fields = {}
         self.opts = {}
         self.ready = False
 
         main = QVBoxLayout(self)
-        main.setContentsMargins(22, 18, 22, 17)
-        main.setSpacing(12)
+        main.setContentsMargins(24, 20, 24, 20)
+        main.setSpacing(13)
+
         head = QHBoxLayout()
-        head.addWidget(txt("日笺设置", 21, ink, True))
-        head.addStretch()
+        head.setSpacing(8)
+        head.addWidget(txt("日笺设置", 20, ink, True))
+        head.addSpacing(4)
         head.addWidget(txt("仅此电脑", 12, muted))
+        head.addStretch()
+        xbtn = tool(self, 0, 0, "close", "关闭", self.reject)
+        xbtn.setFixedSize(28, 28)
+        head.addWidget(xbtn)
         main.addLayout(head)
 
         self.tabs = QTabBar()
         self.tabs.setExpanding(True)
         self.tabs.setDrawBase(False)
+        self.tabs.setCursor(Qt.PointingHandCursor)
+        self.tabs.setFont(font(14))
         self.tabs.setStyleSheet(
-            "QTabBar::tab{padding:9px 16px;color:#567487;background:#EBF3F5;border-radius:7px}"
-            "QTabBar::tab:selected{background:#146C80;color:white}"
+            "QTabBar::tab{padding:8px 16px;margin-right:4px;color:#4B6B7D;background:#EAF2F5;border-radius:8px}"
+            "QTabBar::tab:hover{background:#DCECEF;color:#146C80}"
+            "QTabBar::tab:selected{background:#146C80;color:white;font-weight:bold}"
         )
         main.addWidget(self.tabs)
         self.stack = QStackedWidget()
@@ -669,15 +709,15 @@ class PrefsDialog(QDialog):
             panel = QWidget()
             self.stack.addWidget(panel)
             self.col = QVBoxLayout(panel)
-            self.col.setContentsMargins(2, 0, 2, 0)
+            self.col.setContentsMargins(2, 2, 2, 2)
             self.col.setSpacing(0)
             self.col.setAlignment(Qt.AlignTop)
 
         def row(key, name, hint, control):
             self.fields[key] = control
             line = QHBoxLayout()
-            line.setContentsMargins(0, 11, 0, 11)
-            line.setSpacing(8)
+            line.setContentsMargins(0, 12, 0, 12)
+            line.setSpacing(10)
             text = QVBoxLayout()
             text.setSpacing(3)
             text.addWidget(txt(name, 15, ink))
@@ -695,8 +735,8 @@ class PrefsDialog(QDialog):
             row(k, n, h, Switch())
 
         def select(k, n, h, values, labels):
-            box = QComboBox()
-            box.setFixedWidth(142)
+            box = style_combo(QComboBox())
+            box.setFixedWidth(148)
             box.addItems(labels)
             self.opts[k] = values
             row(k, n, h, box)
@@ -705,14 +745,15 @@ class PrefsDialog(QDialog):
             s = QSlider(Qt.Horizontal)
             s.setRange(lo, hi)
             s.setSingleStep(step)
-            s.setFixedWidth(125)
+            s.setFixedWidth(130)
+            s.setCursor(Qt.PointingHandCursor)
             s.setStyleSheet(
                 "QSlider::groove:horizontal{height:5px;background:#D6E5EB;border-radius:2px}"
                 "QSlider::sub-page:horizontal{background:#42949D;border-radius:2px}"
-                "QSlider::handle:horizontal{width:14px;margin:-5px 0;border-radius:7px;background:#146C80}"
+                "QSlider::handle:horizontal{width:15px;height:15px;margin:-5px 0;border-radius:7px;background:#146C80}"
             )
-            val = txt("", 13, accent)
-            val.setFixedWidth(55)
+            val = txt("", 13, accent, True)
+            val.setFixedWidth(56)
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             ctl = QWidget()
             l = QHBoxLayout(ctl)
@@ -736,29 +777,54 @@ class PrefsDialog(QDialog):
         toggle("dock", "启动时置于桌面底层", "关闭后启动时直接显示浮窗")
         toggle("remember", "记住窗口位置", "下次打开时恢复上次停留的位置")
         select("interval", "兜底同步间隔", "实时同步下仅作离线兜底检查", [15, 30, 60, 180, 300], ["15 秒", "30 秒", "1 分钟", "3 分钟", "5 分钟"])
+        self.col.addSpacing(12)
+        self.col.addWidget(txt("全局快捷键：Alt+Shift+D 随时呼出日笺，Ctrl+Shift+V 智能提取剪贴板。", 12, muted))
 
         page("提醒")
         toggle("sound", "提醒声音", "关闭声音后仍弹出右下角提醒卡片")
         select("lead", "提前提醒", "用于未单独设置提前量的定时任务", [0, 5, 10, 15, 30, 60], ["到点提醒", "提前 5 分钟", "提前 10 分钟", "提前 15 分钟", "提前 30 分钟", "提前 1 小时"])
         select("snooze", "稍后提醒", "点击右下角卡片稍后提醒的时长", [5, 10, 15, 30, 60], ["5 分钟", "10 分钟", "15 分钟", "30 分钟", "1 小时"])
+        self.col.addSpacing(12)
+        self.col.addWidget(txt("仅在日笺运行时弹出右下角提醒卡片；另一端完成后自动消重。", 12, muted))
 
         page("清单")
         toggle("group", "单列本周事项", "本周从周一到周日，其他待办归入未完成")
         select("order", "排序方式", "置顶项始终排在组内最前", [0, 1, 2], ["时间从早到晚", "时间从晚到早", "按标题排序"])
         toggle("hide", "隐藏未定时间的任务", "只影响显示，不会删除或停止同步")
+        self.col.addSpacing(12)
+        self.col.addWidget(txt("隐藏后，快速添加的无日期任务也会被收起。", 12, muted))
 
         actions = QHBoxLayout()
+        actions.setContentsMargins(0, 6, 0, 0)
+        actions.setSpacing(10)
         reset = QPushButton("恢复默认")
-        reset.setFlat(True)
+        reset.setObjectName("ghost")
+        reset.setFont(font(14))
+        reset.setStyleSheet(
+            "QPushButton{border:0;border-radius:8px;padding:8px 12px;background:transparent;color:#577080}"
+            "QPushButton:hover{background:#EBF3F5;color:#146C80}"
+        )
         cancel = QPushButton("取消")
+        cancel.setFont(font(14))
+        cancel.setStyleSheet(
+            "QPushButton{padding:8px 18px;border:1px solid #CFE0E8;border-radius:8px;background:white;color:#18354C}"
+            "QPushButton:hover{background:#EAF4F7;border-color:#9AC2D0}"
+        )
         save = QPushButton("保存设置")
         save.setObjectName("primary")
         save.setDefault(True)
-        actions.addWidget(reset)
-        actions.addStretch()
+        save.setFont(font(14, True))
+        save.setStyleSheet(
+            "QPushButton{padding:8px 20px;border:0;border-radius:8px;background:#146C80;color:white}"
+            "QPushButton:hover{background:#0E5566}"
+        )
         for b in (reset, cancel, save):
             b.setCursor(Qt.PointingHandCursor)
-            actions.addWidget(b)
+            b.setAutoDefault(b is save)
+        actions.addWidget(reset)
+        actions.addStretch()
+        actions.addWidget(cancel)
+        actions.addWidget(save)
         main.addLayout(actions)
 
         reset.clicked.connect(lambda: self.load(self.defaults))
@@ -767,6 +833,12 @@ class PrefsDialog(QDialog):
         self.load(win.pref)
         self.ready = True
         self.stack.setCurrentIndex(0)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and e.position().y() < 64:
+            self.windowHandle().startSystemMove()
+            return
+        super().mousePressEvent(e)
 
     def values(self) -> dict:
         return {

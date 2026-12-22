@@ -61,8 +61,13 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsSheet(
     settings: UserSettings,
+    deletedCount: Int,
     onUpdate: ((UserSettings) -> UserSettings) -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenTrash: () -> Unit,
+    onExportJson: () -> Unit,
+    onExportIcs: () -> Unit,
+    onImportJson: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -133,7 +138,15 @@ fun SettingsSheet(
                         onUpdate = onUpdate,
                         onRequestNotificationPermission = onRequestNotificationPermission
                     )
-                    else -> AppearanceAndSyncSection(settings, onUpdate)
+                    else -> AppearanceAndSyncSection(
+                        settings = settings,
+                        deletedCount = deletedCount,
+                        onUpdate = onUpdate,
+                        onOpenTrash = onOpenTrash,
+                        onExportJson = onExportJson,
+                        onExportIcs = onExportIcs,
+                        onImportJson = onImportJson
+                    )
                 }
             }
         }
@@ -295,7 +308,12 @@ private fun ReminderAndOriginOsSection(
 @Composable
 private fun AppearanceAndSyncSection(
     settings: UserSettings,
-    onUpdate: ((UserSettings) -> UserSettings) -> Unit
+    deletedCount: Int,
+    onUpdate: ((UserSettings) -> UserSettings) -> Unit,
+    onOpenTrash: () -> Unit,
+    onExportJson: () -> Unit,
+    onExportIcs: () -> Unit,
+    onImportJson: () -> Unit
 ) {
     SettingSliderRow(
         title = "列表字号",
@@ -339,6 +357,60 @@ private fun AppearanceAndSyncSection(
         selectedValue = settings.syncIntervalMinutes,
         onSelect = { min -> onUpdate { it.copy(syncIntervalMinutes = min) } }
     )
+
+    Spacer(Modifier.height(14.dp))
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFFF3F8FA),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "数据备份与回收站",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = BayColors.Ink
+            )
+            Text(
+                text = "支持一键恢复误删事项，以及无损导出 JSON / 通用日历 (.ics)。",
+                fontSize = 12.sp,
+                color = BayColors.Muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BayPillButton(
+                    text = "回收站 ($deletedCount)",
+                    onClick = onOpenTrash,
+                    modifier = Modifier.weight(1f)
+                )
+                BayPillButton(
+                    text = "导出 JSON",
+                    onClick = onExportJson,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BayPillButton(
+                    text = "导出日历 (.ics)",
+                    onClick = onExportIcs,
+                    modifier = Modifier.weight(1f)
+                )
+                BayPillButton(
+                    text = "导入 JSON 恢复",
+                    onClick = onImportJson,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
 }
 
 @Composable

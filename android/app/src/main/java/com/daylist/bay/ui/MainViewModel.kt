@@ -11,9 +11,11 @@ import com.daylist.bay.data.prefs.UserSettings
 import com.daylist.bay.data.repo.SyncStatus
 import com.daylist.bay.data.repo.TaskEditDelta
 import com.daylist.bay.data.repo.UndoCandidate
+import com.daylist.bay.data.sync.DevicesResponse
 import com.daylist.bay.domain.ChineseDateRecognizer
 import com.daylist.bay.domain.GroupedTasks
 import com.daylist.bay.domain.RecognizedDate
+import com.daylist.bay.domain.SharedTextDraft
 import com.daylist.bay.domain.TaskGrouping
 import com.daylist.bay.sync.SyncWorker
 import kotlinx.coroutines.delay
@@ -31,6 +33,7 @@ import java.time.ZoneId
 data class MainUiState(
     val grouped: GroupedTasks = GroupedTasks(emptyList(), emptyList(), emptyList(), 0),
     val allTasksCount: Int = 0,
+    val deletedCount: Int = 0,
     val settings: UserSettings = UserSettings(),
     val syncStatus: SyncStatus = SyncStatus(),
     val undoCandidate: UndoCandidate? = null,
@@ -41,6 +44,12 @@ data class MainUiState(
     val showTimedAddSheet: Boolean = false,
     val showSettingsSheet: Boolean = false,
     val showSyncSheet: Boolean = false,
+    val showTrashSheet: Boolean = false,
+    val sharedDraft: SharedTextDraft? = null,
+    val searchOpen: Boolean = false,
+    val searchQuery: String = "",
+    val searchFilter: String = "all",
+    val searchResults: List<TaskEntity> = emptyList(),
     val focusQuickAddSignal: Int = 0,
     val feedbackMessage: String? = null
 )
@@ -58,10 +67,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val showTimedAddSheet = MutableStateFlow(false)
     private val showSettingsSheet = MutableStateFlow(false)
     private val showSyncSheet = MutableStateFlow(false)
+    private val showTrashSheet = MutableStateFlow(false)
+    private val sharedDraft = MutableStateFlow<SharedTextDraft?>(null)
+    private val searchOpen = MutableStateFlow(false)
+    private val searchQuery = MutableStateFlow("")
+    private val searchFilter = MutableStateFlow("all")
     private val focusQuickAddSignal = MutableStateFlow(0)
     private val todayTicker = MutableStateFlow(LocalDate.now())
 
     val allTasks: StateFlow<List<TaskEntity>> = repo.tasksFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+
+    val deletedTasks: StateFlow<List<TaskEntity>> = repo.deletedTasksFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         emptyList()
@@ -74,8 +94,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val uiState: StateFlow<MainUiState> = combine(
-        combine(allTasks, settingsFlow, todayTicker) { tasks, settings, today ->
-            Triple(tasks, settings, TaskGrouping.group(tasks, settings, today))
+        combine(allTasks, deletedTasks, settingsFlow, todayTicker) { tasks, del, settings, today ->
+            TaskBundle(tasks, del.size, settings, TaskGrouping.group(tasks, settings, today))
         },
         combine(repo.syncStatus, repo.undoCandidate, repo.feedback) { status, undo, fb ->
             Triple(status, undo, fb)
@@ -83,14 +103,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         combine(historyExpanded, quickInput, recognizedDate, selectedTaskUid) { h, q, r, s ->
             LocalUi(h, q, r, s)
         },
-        combine(showTimedAddSheet, showSettingsSheet, showSyncSheet, focusQuickAddSignal) { t, s, sy, f ->
-            ModalUi(t, s, sy, f)
+        combine(showTimedAddSheet, showSettingsSheet, showSyncSheet, showTrashSheet, sharedDraft) { t, s, sy, tr, sh ->
+            ModalUi(t, s, sy, tr, sh)
+        },
+        combine(searchOpen, searchQuery, searchFilter, focusQuickAddSignal) { so, sq, sf, fs ->
+            SearchUi(so, sq, sf, fs)
         }
-    ) { (tasks, settings, grouped), (status, undo, fb), local, modal ->
+    ) { bundle, (status, undo, fb), local, modal, srch ->
+        val filtered = if (srch.open && (srch.query.isNotBlank() || srch.filter != "all")) {
+            val q = srch.query.trim().lowercase()
+            bundle.tasks.filter { t ->
+                val okFilter = when (srch.filter) {
+                    "pinned" -> t.pinned && !t.isCompleted
+                    "dated" -> t.dueType != "none" && !t.isCompleted
+                    "notes" -> t.description.isNotBlank()
+                    "done" -> t.isCompleted
+                    else -> true
+                }
+                okFilter && (q.isEmpty() || t.summary.lowercase().contains(q) || t.description.lowercase().contains(q))
+            }.sortedWith(
+                compareBy<TaskEntity> { it.isCompleted }
+                    .thenBy { !it.pinned }
+                    .thenBy { it.dueEpochMillis ?: Long.MAX_VALUE }
+            )
+        } else {
+            emptyList()
+        }
+
         MainUiState(
-            grouped = grouped,
-            allTasksCount = tasks.size,
-            settings = settings,
+            grouped = bundle.grouped,
+            allTasksCount = bundle.tasks.size,
+            deletedCount = bundle.deletedCount,
+            settings = bundle.settings,
             syncStatus = status,
             undoCandidate = undo,
             historyExpanded = local.historyExpanded,
@@ -100,7 +144,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showTimedAddSheet = modal.showTimed,
             showSettingsSheet = modal.showSettings,
             showSyncSheet = modal.showSync,
-            focusQuickAddSignal = modal.focusSig,
+            showTrashSheet = modal.showTrash,
+            sharedDraft = modal.sharedDraft,
+            searchOpen = srch.open,
+            searchQuery = srch.query,
+            searchFilter = srch.filter,
+            searchResults = filtered,
+            focusQuickAddSignal = srch.focusSig,
             feedbackMessage = fb
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainUiState())
@@ -134,12 +184,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncNow() {
-        viewModelScope.launch { repo.syncNow() }
+    fun syncNow() { viewModelScope.launch { repo.syncNow() } }
+    fun toggleHistory() { historyExpanded.value = !historyExpanded.value }
+
+    fun toggleSearch() {
+        val next = !searchOpen.value
+        searchOpen.value = next
+        if (!next) {
+            searchQuery.value = ""
+            searchFilter.value = "all"
+        }
     }
 
-    fun toggleHistory() {
-        historyExpanded.value = !historyExpanded.value
+    fun setSearchQuery(q: String) { searchQuery.value = q }
+    fun setSearchFilter(f: String) { searchFilter.value = f }
+
+    fun receiveSharedText(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isNotEmpty()) {
+            sharedDraft.value = ChineseDateRecognizer.parseSharedText(trimmed)
+        }
+    }
+
+    fun dismissSharedDraft() { sharedDraft.value = null }
+
+    fun confirmSharedDraft(title: String, body: String, dueDate: LocalDate?, dueDateTime: LocalDateTime?) {
+        viewModelScope.launch {
+            val res = repo.addTask(
+                title = title,
+                dueDate = if (dueDateTime == null) dueDate else null,
+                dueInstant = dueDateTime?.atZone(ZoneId.systemDefault())?.toInstant(),
+                body = body
+            )
+            if (res.isSuccess) {
+                sharedDraft.value = null
+            }
+        }
     }
 
     fun onQuickInputChange(text: String) {
@@ -201,13 +281,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleComplete(uid: String) {
-        viewModelScope.launch { repo.toggleComplete(uid) }
-    }
-
-    fun undoLastComplete() {
-        viewModelScope.launch { repo.performUndo() }
-    }
+    fun toggleComplete(uid: String) { viewModelScope.launch { repo.toggleComplete(uid) } }
+    fun undoLastComplete() { viewModelScope.launch { repo.performUndo() } }
 
     suspend fun saveTaskDetail(uid: String, title: String, body: String, delta: TaskEditDelta): Result<TaskEntity> =
         repo.editTask(uid, title, body, delta)
@@ -219,6 +294,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restoreTask(uid: String) { viewModelScope.launch { repo.restoreTask(uid) } }
+
+    suspend fun exportJson(): String = repo.exportJsonString()
+    suspend fun exportIcs(): String = repo.exportIcsString()
+    suspend fun importJson(raw: String): Result<Pair<Int, Int>> = repo.importJsonString(raw)
+
+    suspend fun listDevices(): Result<DevicesResponse> = repo.listPairedDevices()
+    suspend fun revokeDevice(deviceId: String): Result<Unit> = repo.revokeDevice(deviceId)
+
     fun openTaskDetail(uid: String) { selectedTaskUid.value = uid }
     fun closeTaskDetail() { selectedTaskUid.value = null }
     fun openTimedAdd() { showTimedAddSheet.value = true }
@@ -227,6 +311,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSettings() { showSettingsSheet.value = false }
     fun openSyncSheet() { showSyncSheet.value = true }
     fun closeSyncSheet() { showSyncSheet.value = false }
+    fun openTrashSheet() { showTrashSheet.value = true }
+    fun closeTrashSheet() { showTrashSheet.value = false }
     fun triggerQuickAddFocus() { focusQuickAddSignal.value += 1 }
     fun dismissFeedback() { repo.clearFeedback() }
     fun readSyncConfig(): SyncConfig = prefs.readSyncConfig()
@@ -266,6 +352,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class TaskBundle(
+        val tasks: List<TaskEntity>,
+        val deletedCount: Int,
+        val settings: UserSettings,
+        val grouped: GroupedTasks
+    )
+
     private data class LocalUi(
         val historyExpanded: Boolean,
         val quickInput: String,
@@ -277,6 +370,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val showTimed: Boolean,
         val showSettings: Boolean,
         val showSync: Boolean,
+        val showTrash: Boolean,
+        val sharedDraft: SharedTextDraft?
+    )
+
+    private data class SearchUi(
+        val open: Boolean,
+        val query: String,
+        val filter: String,
         val focusSig: Int
     )
 }

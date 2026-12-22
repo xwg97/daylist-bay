@@ -1,0 +1,169 @@
+name: Release DayListBay
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+  build-server:
+    needs: meta
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sync-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go test -v ./...
+      - run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "dist/daylist-sync-${{ needs.meta.outputs.version }}" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-server
+          path: sync-server/dist/daylist-sync-${{ needs.meta.outputs.version }}
+
+  build-android:
+    needs: meta
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Decode release keystore if configured
+        if: ${{ secrets.DAYLIST_KEYSTORE_B64 != '' }}
+        env:
+          KS_B64: ${{ secrets.DAYLIST_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/daylist-release.jks"
+          echo "DAYLIST_KEYSTORE_FILE=$RUNNER_TEMP/daylist-release.jks" >> "$GITHUB_ENV"
+      - name: Test and build release APK
+        env:
+          DAYLIST_KEYSTORE_PASSWORD: ${{ secrets.DAYLIST_KEYSTORE_PASSWORD }}
+          DAYLIST_KEY_ALIAS: ${{ secrets.DAYLIST_KEY_ALIAS }}
+          DAYLIST_KEY_PASSWORD: ${{ secrets.DAYLIST_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/DayListBay-${{ needs.meta.outputs.version }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: android/dist/DayListBay-${{ needs.meta.outputs.version }}.apk
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install desktop dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r desktop/requirements.txt pyinstaller
+      - name: Run source self-test and build slim portable ZIP
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\src-test" | Out-Null
+          Push-Location "$env:RUNNER_TEMP\src-test"
+          python "$env:GITHUB_WORKSPACE\desktop\bay_v2.py" --self-test
+          if (-not (Test-Path "tested_v2.txt")) { throw "desktop source self-test failed" }
+          Pop-Location
+
+          Push-Location desktop
+          python -m PyInstaller --noconfirm --clean --distpath "$env:RUNNER_TEMP\dist" --workpath "$env:RUNNER_TEMP\work" DayListBayV2.spec
+          Pop-Location
+
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\pkg-test" | Out-Null
+          $proc = Start-Process -FilePath "$env:RUNNER_TEMP\dist\DayListBay\DayListBay.exe" -ArgumentList "--self-test" -WorkingDirectory "$env:RUNNER_TEMP\pkg-test" -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\pkg-test\tested_v2.txt")) { throw "packaged self-test failed" }
+
+          $stageDir = "$env:RUNNER_TEMP\stage\DayListBay-$ver"
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\stage" | Out-Null
+          Copy-Item -Recurse -Force "$env:RUNNER_TEMP\dist\DayListBay" $stageDir
+          New-Item -ItemType Directory -Force -Path "release-win" | Out-Null
+          Compress-Archive -Path $stageDir -DestinationPath "release-win\DayListBay-$ver.zip" -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-win/DayListBay-${{ needs.meta.outputs.version }}.zip
+
+  publish:
+    needs: [meta, build-server, build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA-256 checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          cd artifacts
+          {
+            echo "## 下载说明"
+            echo ""
+            echo "| 文件 | 适用平台 | 说明 |"
+            echo "|---|---|---|"
+            echo "| \`DayListBay-${VER}.zip\` | Windows 10 / 11 (x64) | 便携免安装，解压后直接运行 \`DayListBay.exe\` |"
+            echo "| \`DayListBay-${VER}.apk\` | Android 8.0+ | 支持自由缩放桌面小组件、分享提取、交互清单与扫码配对 |"
+            echo "| \`daylist-sync-${VER}\` | Linux (amd64) | 可选自建端到端加密实时同步服务端（纯 Go 零依赖单文件） |"
+            echo ""
+            echo "## SHA-256 校验值"
+            echo ""
+            echo "| 文件名 | 大小 | SHA-256 |"
+            echo "|---|---:|---|"
+            for f in "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}"; do
+              if [ -f "$f" ]; then
+                sha=$(sha256sum "$f" | awk '{print toupper($1)}')
+                mb=$(awk -v b="$(stat -c%s "$f")" 'BEGIN{printf "%.2f MB", b/1048576}')
+                echo "| \`$f\` | $mb | \`$sha\` |"
+              fi
+            done
+          } > release_notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}" --clobber
+            gh release edit "$TAG" --title "DayListBay ${VER}" --notes-file release_notes.md
+          else
+            gh release create "$TAG" "DayListBay-${VER}.zip" "DayListBay-${VER}.apk" "daylist-sync-${VER}" \
+              --title "DayListBay ${VER}" \
+              --notes-file release_notes.md
+          fi

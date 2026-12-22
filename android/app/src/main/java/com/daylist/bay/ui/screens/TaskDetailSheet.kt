@@ -3,7 +3,9 @@ package com.daylist.bay.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +69,7 @@ import com.daylist.bay.data.local.TaskEntity
 import com.daylist.bay.data.repo.DueEdit
 import com.daylist.bay.data.repo.LeadEdit
 import com.daylist.bay.data.repo.TaskEditDelta
+import com.daylist.bay.domain.ChecklistHelper
 import com.daylist.bay.domain.ChineseDateRecognizer
 import com.daylist.bay.domain.RecognizedDate
 import com.daylist.bay.domain.TaskGrouping
@@ -430,8 +435,88 @@ fun TaskDetailSheet(
                     Text("详细内容", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BayColors.Muted)
                     Spacer(Modifier.width(10.dp))
                     HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFDFEBEF))
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(BayColors.ChipBg)
+                            .clickable {
+                                body = ChecklistHelper.appendItem(body, "新子项")
+                                scheduleAutoSave()
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text("+ 清单项", fontSize = 11.sp, color = BayColors.Accent, fontWeight = FontWeight.Medium)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
+
+                val checklistItems = remember(body) { ChecklistHelper.parse(body) }
+                if (checklistItems.isNotEmpty()) {
+                    val doneCount = checklistItems.count { it.checked }
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = Color(0xFFF2F8FA),
+                        border = BorderStroke(1.dp, Color(0xFFDCEAF0)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "子项清单  $doneCount/${checklistItems.size}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BayColors.Accent
+                            )
+                            checklistItems.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            body = ChecklistHelper.toggleLine(body, item.lineIndex)
+                                            scheduleAutoSave()
+                                        }
+                                        .padding(vertical = 2.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (item.checked) BayColors.Accent else Color.White)
+                                            .border(
+                                                width = if (item.checked) 0.dp else 1.5.dp,
+                                                color = if (item.checked) Color.Transparent else Color(0xFF8FAEBB),
+                                                shape = RoundedCornerShape(6.dp)
+                                            )
+                                    ) {
+                                        if (item.checked) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        text = item.label.ifEmpty { "（空白项）" },
+                                        fontSize = 14.sp,
+                                        color = if (item.checked) BayColors.Muted else BayColors.Ink,
+                                        textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 BasicTextField(
                     value = body,

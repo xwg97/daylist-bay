@@ -185,6 +185,15 @@ class RelaySyncClient:
     def push(self, changes: list[dict]) -> dict:
         return self._request("POST", "/v1/sync/push", {"changes": changes})
 
+    def list_devices(self) -> tuple[str, list[dict]]:
+        res = self._request("GET", "/v1/devices")
+        return str(res.get("current_device_id") or ""), list(res.get("devices") or [])
+
+    def delete_device(self, device_id: str) -> bool:
+        safe_id = urllib.parse.quote(device_id, safe="")
+        res = self._request("DELETE", f"/v1/devices/{safe_id}")
+        return bool(res.get("deleted", True))
+
 
 class WebDavE2EEClient:
     """Lock-free per-device encrypted snapshot sync for Jianguoyun / Nextcloud / WebDAV."""

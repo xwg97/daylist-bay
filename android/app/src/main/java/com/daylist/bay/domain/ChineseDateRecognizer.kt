@@ -379,4 +379,93 @@ object ChineseDateRecognizer {
             warning("日期或时间无效，请修改")
         }
     }
+
+    private val sharePrefixRegex = Regex("""^(?:【[^】]{1,12}】|\[[^\]]{1,12}]|(?:通知|提醒|公告|转发|待办)\s*[：:])\s*""")
+
+    fun parseSharedText(raw: String, now: LocalDateTime = LocalDateTime.now()): SharedTextDraft {
+        val text = raw.replace("\r\n", "\n").replace("\r", "\n").trim()
+        if (text.isEmpty()) return SharedTextDraft("", "", null)
+        val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val firstLine = lines.firstOrNull() ?: text
+
+        var match = recognize(text, now = now, keepTitle = false)
+        if (match == null || match.manual) {
+            for (ln in lines) {
+                val cand = recognize(ln, now = now, keepTitle = false)
+                if (cand != null && !cand.manual) {
+                    match = cand
+                    break
+                }
+            }
+        }
+        val cleanMatch = match?.takeIf { !it.manual }
+
+        val baseTitle = sharePrefixRegex.replace(firstLine, "").trim().ifEmpty { firstLine }
+        val lineRec = recognize(baseTitle, now = now, keepTitle = false)
+        var title = if (lineRec != null && !lineRec.manual && lineRec.title.length >= 2) {
+            lineRec.title
+        } else {
+            baseTitle
+        }
+        if (title.length > 48) {
+            title = title.take(48).trimEnd { it in " ，,。:：;；" } + "…"
+        }
+        val body = if (lines.size > 1 || text.length > title.length + 6) text else ""
+        return SharedTextDraft(title = title, body = body, recognized = cleanMatch)
+    }
+}
+
+data class SharedTextDraft(
+    val title: String,
+    val body: String,
+    val recognized: RecognizedDate?
+)
+
+data class ChecklistItem(
+    val lineIndex: Int,
+    val checked: Boolean,
+    val label: String
+)
+
+object ChecklistHelper {
+    private val lineRegex = Regex("""^(\s*)(?:([-*])\s*\[([ xX])]|([☐☑✓✔]))\s+(.*)$""")
+
+    fun parse(body: String): List<ChecklistItem> {
+        if (body.isBlank()) return emptyList()
+        return buildList {
+            body.lines().forEachIndexed { idx, line ->
+                val m = lineRegex.matchEntire(line) ?: return@forEachIndexed
+                val bullet = m.groupValues[2]
+                val checked = if (bullet.isNotEmpty()) {
+                    m.groupValues[3].equals("x", ignoreCase = true)
+                } else {
+                    m.groupValues[4] in setOf("☑", "✓", "✔")
+                }
+                add(ChecklistItem(lineIndex = idx, checked = checked, label = m.groupValues[5].trim()))
+            }
+        }
+    }
+
+    fun toggleLine(body: String, lineIndex: Int): String {
+        val lines = body.lines().toMutableList()
+        if (lineIndex !in lines.indices) return body
+        val m = lineRegex.matchEntire(lines[lineIndex]) ?: return body
+        val indent = m.groupValues[1]
+        val bullet = m.groupValues[2]
+        val text = m.groupValues[5]
+        lines[lineIndex] = if (bullet.isNotEmpty()) {
+            val nextMark = if (m.groupValues[3].equals("x", ignoreCase = true)) " " else "x"
+            "$indent$bullet [$nextMark] $text"
+        } else {
+            val nextSym = if (m.groupValues[4] in setOf("☑", "✓", "✔")) "☐" else "☑"
+            "$indent$nextSym $text"
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun appendItem(body: String, itemText: String = "新子项"): String {
+        val cleaned = itemText.trim().ifEmpty { "新子项" }
+        val cur = body.trimEnd('\n')
+        return if (cur.isEmpty()) "- [ ] $cleaned" else "$cur\n- [ ] $cleaned"
+    }
 }

@@ -53,6 +53,18 @@ data class PushResponse(
     val conflicts: List<PushConflict>
 )
 
+data class RemoteDevice(
+    val deviceId: String,
+    val deviceName: String,
+    val createdAt: Long,
+    val lastSeenAt: Long
+)
+
+data class DevicesResponse(
+    val currentDeviceId: String,
+    val devices: List<RemoteDevice>
+)
+
 /**
  * Client for DayList Go E2EE Sync Server (REST incremental + WebSocket sub-second push + QR pairing).
  */
@@ -201,6 +213,44 @@ class RelaySyncClient(
             accepted = accepted,
             conflicts = conflicts
         )
+    }
+
+    fun listDevices(): DevicesResponse {
+        val req = Request.Builder()
+            .url("$baseUrl/v1/devices")
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        val json = executeJson(req)
+        val arr = json.optJSONArray("devices") ?: JSONArray()
+        val list = buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    RemoteDevice(
+                        deviceId = o.optString("device_id"),
+                        deviceName = o.optString("device_name", "未命名设备"),
+                        createdAt = o.optLong("created_at", 0L),
+                        lastSeenAt = o.optLong("last_seen_at", 0L)
+                    )
+                )
+            }
+        }
+        return DevicesResponse(
+            currentDeviceId = json.optString("current_device_id"),
+            devices = list
+        )
+    }
+
+    fun deleteDevice(deviceId: String): Boolean {
+        val enc = URLEncoder.encode(deviceId, StandardCharsets.UTF_8.name())
+        val req = Request.Builder()
+            .url("$baseUrl/v1/devices/$enc")
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        val json = executeJson(req)
+        return json.optBoolean("deleted", true)
     }
 
     fun openRealtimeWebSocket(

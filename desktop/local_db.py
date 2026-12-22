@@ -445,6 +445,116 @@ class LocalDB:
             self._upsert(cur)
             return cur
 
+    def list_deleted(self) -> list[TaskRecord]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tasks WHERE deleted_millis IS NOT NULL ORDER BY deleted_millis DESC"
+            ).fetchall()
+            return [self._row_to_task(r) for r in rows]
+
+    def restore(self, task_id: str) -> TaskRecord | None:
+        with self._lock:
+            cur = self.get(task_id)
+            if not cur:
+                return None
+            ts = now_ms()
+            cur.deleted_millis = None
+            cur.version = max(cur.version, cur.base_version) + 1
+            cur.dirty = True
+            cur.updated_millis = ts
+            cur.device_id = self.device_id
+            self._upsert(cur)
+            return cur
+
+    def export_json(self) -> str:
+        items = [t.to_payload() for t in self.list_active()]
+        bundle = {
+            "format": "daylist-bay-backup-v2",
+            "exported_at": datetime.now(UTC).isoformat(),
+            "count": len(items),
+            "items": items,
+        }
+        return json.dumps(bundle, ensure_ascii=False, indent=2)
+
+    def import_json(self, raw_text: str) -> tuple[int, int]:
+        """Import tasks from exported JSON backup. Returns (added_count, updated_count)."""
+        data = json.loads(raw_text)
+        raw_items = data.get("items") if isinstance(data, dict) else data
+        if not isinstance(raw_items, list):
+            raise ValueError("备份文件格式不正确")
+        added = 0
+        updated = 0
+        with self._lock:
+            for item in raw_items:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                tid = str(item["id"])
+                local = self.get(tid)
+                ts = now_ms()
+                if local is None:
+                    rec = TaskRecord.from_payload(item, version=1, base_version=0, dirty=True)
+                    rec.deleted_millis = None
+                    rec.updated_millis = ts
+                    rec.device_id = self.device_id
+                    self._upsert(rec)
+                    added += 1
+                else:
+                    next_ver = max(local.version, local.base_version) + 1
+                    rec = TaskRecord.from_payload(item, version=next_ver, base_version=local.base_version, dirty=True)
+                    rec.deleted_millis = None
+                    rec.updated_millis = ts
+                    rec.device_id = self.device_id
+                    self._upsert(rec)
+                    updated += 1
+        return added, updated
+
+    def export_ics(self) -> str:
+        """Export active tasks as RFC 5545 VCALENDAR/VTODO (.ics)."""
+        def esc(s: str) -> str:
+            return (
+                (s or "")
+                .replace("\\", "\\\\")
+                .replace(";", "\\;")
+                .replace(",", "\\,")
+                .replace("\r\n", "\\n")
+                .replace("\n", "\\n")
+            )
+
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        lines = [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//DayList Bay//v2.1//CN",
+            "CALSCALE:GREGORIAN",
+        ]
+        for t in self.list_active():
+            lines.append("BEGIN:VTODO")
+            lines.append(f"UID:{esc(t.id)}")
+            lines.append(f"DTSTAMP:{stamp}")
+            lines.append(f"SUMMARY:{esc(t.title)}")
+            if t.body:
+                lines.append(f"DESCRIPTION:{esc(t.body)}")
+            lines.append("STATUS:COMPLETED" if t.is_done else "STATUS:NEEDS-ACTION")
+            if t.completed_millis:
+                comp = datetime.fromtimestamp(t.completed_millis / 1000.0, tz=UTC).strftime("%Y%m%dT%H%M%SZ")
+                lines.append(f"COMPLETED:{comp}")
+            if t.due_type == "date" and t.due_date:
+                lines.append(f"DUE;VALUE=DATE:{t.due_date.replace('-', '')}")
+            elif t.due_type == "datetime" and t.due_millis is not None:
+                due_s = datetime.fromtimestamp(t.due_millis / 1000.0, tz=UTC).strftime("%Y%m%dT%H%M%SZ")
+                lines.append(f"DUE:{due_s}")
+            if t.priority:
+                lines.append(f"PRIORITY:{t.priority}")
+            if t.pinned:
+                lines.append("X-DAYLIST-PIN:1")
+            if t.lead_minutes is not None:
+                lines.append(f"X-DAYLIST-LEAD:{t.lead_minutes}")
+            if t.rrule:
+                lines.append(f"RRULE:{t.rrule}")
+            lines.append("END:VTODO")
+        lines.append("END:VCALENDAR")
+        return "\r\n".join(lines) + "\r\n"
+
     def get_dirty(self) -> list[TaskRecord]:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM tasks WHERE dirty = 1 ORDER BY updated_millis ASC").fetchall()
